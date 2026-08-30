@@ -54,8 +54,6 @@ services:
       dockerfile: backend/Dockerfile
     container_name: secretaria_educacao_backend
     image: secretaria_educacao_backend:latest
-    ports:
-      - "8060:8000"
     environment:
       - APP_ENV=production
       - TZ=America/Sao_Paulo
