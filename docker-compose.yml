@@ -69,11 +69,22 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ANTHROPIC_MODEL=claude-sonnet-5
     volumes:
+      # As bases da SME não são versionadas (criacao/ está no .gitignore), então
+      # o CD não as sincroniza. Copie-as uma vez para o diretório de deploy:
+      #   rsync -av criacao/dados/ servidor:~/projects/secretaria-educacao-validation/criacao/dados/
+      # Sem elas o container sobe normalmente; o seed apenas não encontra o que
+      # carregar e registra o aviso.
       - ./criacao/dados:/dados:ro
     depends_on:
       secretaria_educacao_db:
         condition: service_healthy
     networks:
+      # Duas redes, por motivos diferentes:
+      #   prioai-network       — onde vive o nginx do servidor. É por ela que o
+      #                          proxy_pass resolve `secretaria_educacao_backend`.
+      #   secretaria_educacao_net — isolada, só para falar com o Postgres, que
+      #                          não fica exposto aos demais projetos da PRIO.
+      - prioai-network
       - secretaria_educacao_net
     restart: unless-stopped
     healthcheck:
@@ -84,6 +95,9 @@ services:
       start_period: 40s
 
 networks:
+  # Criada fora deste compose e compartilhada por todos os projetos PRIO.
+  prioai-network:
+    external: true
   secretaria_educacao_net:
     name: secretaria_educacao_net
 

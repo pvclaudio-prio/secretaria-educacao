@@ -132,9 +132,12 @@ stages:
 
                 mkdir -p "$DEPLOY_DIR"
 
-                # As bases do hackathon (criacao/dados) vão junto: o container as
-                # monta em somente leitura para a carga inicial.
+                # `criacao/` está no .gitignore, então o checkout do agente não a
+                # contém. Sem excluí-la aqui, o --delete tentaria apagá-la do
+                # servidor e o deploy falharia com "Permission denied". As bases
+                # da SME ficam no servidor, copiadas uma vez à mão.
                 rsync -av --delete \
+                  --exclude='criacao/' \
                   --exclude='.git' \
                   --exclude='.gitignore' \
                   --exclude='__pycache__' \
@@ -184,12 +187,20 @@ stages:
               script: |
                 set -euo pipefail
                 CONTAINER="secretaria_educacao_backend"
+                DEPLOY_DIR="$HOME/projects/secretaria-educacao-validation"
 
                 docker exec "$CONTAINER" alembic upgrade head
 
-                # O seed detecta o que já foi carregado e se pula: reexecutar a
-                # cada deploy é seguro e mantém o banco novo em dia sozinho.
-                docker exec "$CONTAINER" python -m app.etl.seed --all --dados-dir /dados
+                # As bases da SME não vêm pelo rsync (criacao/ é gitignored).
+                # Se ainda não foram copiadas para o servidor, avisa e segue: a
+                # aplicação sobe e funciona, apenas sem o histórico 2021-2025.
+                if [ -z "$(docker exec "$CONTAINER" ls -A /dados 2>/dev/null)" ]; then
+                  echo "##vso[task.logissue type=warning]/dados vazio — copie criacao/dados para $DEPLOY_DIR/criacao/dados e rode: docker exec $CONTAINER python -m app.etl.seed --all --dados-dir /dados"
+                else
+                  # O seed detecta o que já foi carregado e se pula: reexecutar a
+                  # cada deploy é seguro e mantém o banco novo em dia sozinho.
+                  docker exec "$CONTAINER" python -m app.etl.seed --all --dados-dir /dados
+                fi
 
           - task: Bash@3
             displayName: 'Diagnóstico (health + sanidade dos dados + logs)'
