@@ -285,3 +285,24 @@ def decidir(
     candidato.observacao = observacao
     db.flush()
     return candidato
+
+
+def registros_colididos(
+    db: Session, aluno_anon: str, *, limite: int = 50
+) -> list[HistoricoInscricao]:
+    """Todas as linhas históricas sob o mesmo código de criança suspeito.
+
+    É o material bruto que a CRE usa para decidir se o escore de colisão
+    corresponde a duas crianças distintas ou a uma única criança com dados
+    inconsistentes entre inscrições.
+    """
+    return list(
+        db.execute(
+            select(HistoricoInscricao)
+            .where(HistoricoInscricao.aluno_anon == aluno_anon)
+            .order_by(
+                HistoricoInscricao.ano.desc(), HistoricoInscricao.data_criacao.desc()
+            )
+            .limit(limite)
+        ).scalars()
+    )

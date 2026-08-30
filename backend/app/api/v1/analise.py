@@ -55,6 +55,21 @@ def mapa_unidades(
     return servico.unidades_no_mapa(db, _validar_ano(ano))
 
 
+@router.get("/mapa/alocacao", response_model=dict)
+def mapa_alocacao(
+    ano: int = Query(default=2025),
+    raio_km: float = Query(default=3.0, ge=1.0, le=10.0),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Simula alocar cada bairro na unidade mais próxima com vaga, dentro do raio.
+
+    Quanto maior o raio, mais demanda cabe na rede e mais a capacidade ociosa
+    é absorvida — a visualização do quanto o problema é geográfico e não de
+    escassez agregada (Gap 5).
+    """
+    return servico.simulacao_alocacao(db, _validar_ano(ano), raio_km=raio_km)
+
+
 @router.get("/mapa/densidade", response_model=list[dict])
 def densidade(
     ano: int = Query(default=2025), db: Session = Depends(get_db)

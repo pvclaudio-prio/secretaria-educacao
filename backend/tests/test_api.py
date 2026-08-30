@@ -388,3 +388,70 @@ class TestCadastral:
         resposta = cliente.get("/api/v1/cadastral/atualizar/token-que-nao-existe")
         assert resposta.status_code == 404
         assert "inválido ou expirado" in resposta.json()["detail"]
+
+    def test_registros_de_candidato_inexistente_devolve_404(self, cliente):
+        resposta = cliente.get("/api/v1/cadastral/identidade/999999/registros")
+        assert resposta.status_code == 404
+
+    def test_registros_do_candidato_traz_as_linhas_do_mesmo_aluno(self, cliente, db):
+        from app.models.analitico import HistoricoInscricao, IdentidadeCandidata
+
+        db.add(
+            IdentidadeCandidata(
+                aluno_anon="ALU_TESTE_COLISAO",
+                nivel_chave="NOME_NASCIMENTO",
+                escore_colisao=0.6,
+                sexo_divergente=True,
+                nascimento_divergente=False,
+                responsavel_divergente=False,
+                bairro_divergente=False,
+                n_inscricoes=2,
+                n_anos=2,
+                sinais={"sexos": ["M", "F"]},
+                status_revisao="SUSPEITA",
+            )
+        )
+        for ano, sexo in ((2024, "M"), (2025, "F")):
+            db.add(
+                HistoricoInscricao(
+                    ano=ano,
+                    prm_id=1,
+                    plm_id=1,
+                    ipl_id=ano,
+                    opcao=1,
+                    unidade="9900001",
+                    unidade_norm="9900001",
+                    aluno_anon="ALU_TESTE_COLISAO",
+                    sexo_crianca=sexo,
+                    situacao="ATENDIDO",
+                )
+            )
+        # Linha de outro aluno, para confirmar que o filtro não vaza.
+        db.add(
+            HistoricoInscricao(
+                ano=2025,
+                prm_id=1,
+                plm_id=1,
+                ipl_id=999,
+                opcao=1,
+                unidade="9900001",
+                unidade_norm="9900001",
+                aluno_anon="ALU_OUTRO",
+                sexo_crianca="M",
+                situacao="ATENDIDO",
+            )
+        )
+        db.flush()
+        candidato_id = (
+            db.query(IdentidadeCandidata)
+            .filter_by(aluno_anon="ALU_TESTE_COLISAO")
+            .one()
+            .id
+        )
+
+        resposta = cliente.get(f"/api/v1/cadastral/identidade/{candidato_id}/registros")
+        assert resposta.status_code == 200
+        corpo = resposta.json()
+        assert len(corpo) == 2
+        assert {r["sexo_crianca"] for r in corpo} == {"M", "F"}
+        assert corpo[0]["ano"] == 2025  # mais recente primeiro

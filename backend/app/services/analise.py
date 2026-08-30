@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.models.analitico import HistoricoInscricao
 from app.models.enums import SITUACOES_SELECIONADAS, SituacaoOpcao
 from app.models.rede import Microarea, NascidosVivos, Unidade
+from app.services import alocacao_otimizada
 from app.services.geo import haversine_km
 
 AVISO_ANONIMIZACAO = (
@@ -420,6 +421,107 @@ def densidade_por_bairro(db: Session, ano: int = 2025) -> list[dict]:
             }
         )
     return saida
+
+
+def simulacao_alocacao(db: Session, ano: int = 2025, *, raio_km: float = 3.0) -> dict:
+    """Simula alocar cada bairro na unidade mais próxima com vaga, dentro de um raio.
+
+    Mesma pergunta do Gap 5 (ver `descompasso`), mas na granularidade bairro ->
+    unidade e com o raio como parâmetro livre: quanto da demanda caberia numa
+    rede geograficamente bem alocada, e onde o descompasso é maior. Reusa a
+    mesma proxy de capacidade de `ranking_sobrecarga` (`atendidas`) para manter
+    consistência conceitual com o resto do módulo — a base anonimizada não traz
+    o parâmetro oficial de vagas por unidade.
+    """
+    densidade = densidade_por_bairro(db, ano)
+    demandas = [
+        alocacao_otimizada.NoDemanda(
+            bairro=item["bairro"],
+            nome_bairro=item["bairro"],
+            lat=item["lat"],
+            lon=item["lon"],
+            demanda=item["criancas"],
+        )
+        for item in densidade
+        if item["lat"] is not None and item["lon"] is not None
+    ]
+
+    ranking = ranking_sobrecarga(db, ano, limite=5000)
+    ofertas = [
+        alocacao_otimizada.NoOferta(
+            codigo=item["codigo"],
+            nome=item["nome"] or item["codigo"],
+            lat=item["lat"],
+            lon=item["lon"],
+            capacidade=item["atendidas"],
+        )
+        for item in ranking
+        if item["lat"] is not None and item["lon"] is not None and item["atendidas"] > 0
+    ]
+
+    resultado = alocacao_otimizada.alocar(demandas, ofertas, raio_km)
+    insights = alocacao_otimizada.gerar_insights(resultado, raio_km)
+
+    return {
+        "ano": ano,
+        "raio_km": raio_km,
+        "resumo": {
+            "demanda_total": round(resultado.demanda_total),
+            "demanda_atendida": round(resultado.demanda_atendida),
+            "capacidade_total": round(resultado.capacidade_total),
+            "capacidade_usada": round(resultado.capacidade_usada),
+            "pct_atendida": (
+                round(100 * resultado.demanda_atendida / resultado.demanda_total, 1)
+                if resultado.demanda_total
+                else 0.0
+            ),
+            "distancia_media_km": round(resultado.distancia_media_km, 2),
+        },
+        "demandas": [
+            {
+                "bairro": d.bairro,
+                "nome_bairro": d.nome_bairro,
+                "lat": d.lat,
+                "lon": d.lon,
+                "demanda": round(d.demanda),
+                "deficit": round(resultado.demanda_restante_por_bairro.get(d.bairro, 0.0)),
+            }
+            for d in demandas
+        ],
+        "ofertas": [
+            {
+                "codigo": o.codigo,
+                "nome": o.nome,
+                "lat": o.lat,
+                "lon": o.lon,
+                "capacidade": round(o.capacidade),
+                "usada": round(resultado.capacidade_usada_por_unidade.get(o.codigo, 0.0)),
+                "ocupacao_pct": (
+                    round(
+                        100
+                        * resultado.capacidade_usada_por_unidade.get(o.codigo, 0.0)
+                        / o.capacidade,
+                        1,
+                    )
+                    if o.capacidade
+                    else 0.0
+                ),
+            }
+            for o in ofertas
+        ],
+        "bairros_com_deficit": [
+            {
+                "bairro": b.bairro,
+                "nome_bairro": b.nome_bairro,
+                "deficit": round(b.demanda_nao_atendida),
+            }
+            for b in resultado.bairros_com_deficit[:15]
+        ],
+        "insights": [
+            {"severidade": i.severidade, "titulo": i.titulo, "descricao": i.descricao}
+            for i in insights
+        ],
+    }
 
 
 def resumo_geral(db: Session) -> dict:

@@ -14,9 +14,10 @@ em vez de impor uma restrição artificial.
 
 from __future__ import annotations
 
+import math
 import secrets
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -36,6 +37,7 @@ from app.models.inscricao import (
     Inscricao,
     InscricaoOpcao,
     InscricaoResposta,
+    OpcaoEvento,
     Responsavel,
 )
 from app.models.processo import Processo, ProcessoPergunta
@@ -266,6 +268,13 @@ class UnidadeDisponivel:
     distancia_km: float | None
     alerta_distancia: bool
     ocupacao_pct: float
+    fila_atual: int
+    tempo_estimado_semanas: float
+
+
+#: Janela usada para medir a rotatividade (confirmações por semana) de cada
+#: unidade — 12 semanas cobre variação sazonal sem arrastar dados velhos.
+JANELA_ROTATIVIDADE_SEMANAS = 12
 
 
 def buscar_unidades(
@@ -305,12 +314,61 @@ def buscar_unidades(
     # `unaccent` do Postgres não é garantida em toda instalação, e a base
     # mistura "JACAREPAGUA" com "Jacarepaguá" na mesma coluna.
     alvo_bairro = normalizar(bairro) if bairro else None
+
+    # Fila atual por unidade, restrita ao grupamento/turno pedidos — quem está
+    # em "Lista de espera" hoje é quem forma a fila que o novo candidato entraria.
+    fila_por_unidade = dict(
+        db.execute(
+            select(InscricaoOpcao.unidade_id, func.count())
+            .join(Inscricao, Inscricao.id == InscricaoOpcao.inscricao_id)
+            .where(
+                InscricaoOpcao.situacao == str(SituacaoOpcao.LISTA_DE_ESPERA),
+                Inscricao.grupamento == grupamento,
+                Inscricao.turno == turno,
+            )
+            .group_by(InscricaoOpcao.unidade_id)
+        ).all()
+    )
+
+    # Rotatividade: quantas confirmações a unidade produziu por semana nas
+    # últimas `JANELA_ROTATIVIDADE_SEMANAS`. Unidade sem histórico suficiente
+    # cai para a média da rede, para não estourar o tempo estimado ao infinito.
+    desde = eventos.agora() - timedelta(weeks=JANELA_ROTATIVIDADE_SEMANAS)
+    confirmacoes_por_unidade = dict(
+        db.execute(
+            select(InscricaoOpcao.unidade_id, func.count())
+            .select_from(OpcaoEvento)
+            .join(InscricaoOpcao, InscricaoOpcao.id == OpcaoEvento.opcao_id)
+            .where(
+                OpcaoEvento.situacao_para == str(SituacaoOpcao.CONFIRMADO),
+                OpcaoEvento.ocorrido_em >= desde,
+            )
+            .group_by(InscricaoOpcao.unidade_id)
+        ).all()
+    )
+    total_confirmacoes = sum(confirmacoes_por_unidade.values())
+    unidades_com_confirmacao = len(confirmacoes_por_unidade) or 1
+    rotatividade_media_rede = max(
+        total_confirmacoes / unidades_com_confirmacao / JANELA_ROTATIVIDADE_SEMANAS,
+        0.1,
+    )
+
     resultados: list[UnidadeDisponivel] = []
 
     for unidade, oferta in db.execute(consulta):
         if alvo_bairro and normalizar(unidade.bairro) != alvo_bairro:
             continue
         distancia = distancia_opcional(lat, lon, unidade.lat, unidade.lon)
+        fila_atual = fila_por_unidade.get(unidade.id, 0)
+        rotatividade_semanal = (
+            confirmacoes_por_unidade.get(unidade.id, 0)
+            / JANELA_ROTATIVIDADE_SEMANAS
+        ) or rotatividade_media_rede
+        tempo_estimado_semanas = (
+            0.0
+            if oferta.vagas_livres > 0 or fila_atual == 0
+            else float(math.ceil(fila_atual / rotatividade_semanal))
+        )
         resultados.append(
             UnidadeDisponivel(
                 unidade_id=unidade.id,
@@ -332,6 +390,8 @@ def buscar_unidades(
                     if oferta.vagas_total
                     else 0.0
                 ),
+                fila_atual=fila_atual,
+                tempo_estimado_semanas=tempo_estimado_semanas,
             )
         )
 

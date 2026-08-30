@@ -233,6 +233,8 @@ class UnidadeDisponivelSaida(BaseModel):
     distancia_km: float | None
     alerta_distancia: bool
     ocupacao_pct: float
+    fila_atual: int
+    tempo_estimado_semanas: float
 
 
 class InscricaoEntrada(BaseModel):

@@ -97,6 +97,8 @@ export function Inscricao() {
   const [respostas, setRespostas] = useState<Record<number, boolean>>({})
   const [escolhidas, setEscolhidas] = useState<UnidadeDisponivel[]>([])
   const [ticket, setTicket] = useState<Record<string, any> | null>(null)
+  const [unidadeSelecionada, setUnidadeSelecionada] =
+    useState<UnidadeDisponivel | null>(null)
 
   const formulario = useQuery({
     queryKey: ['formulario-inscricao'],
@@ -170,17 +172,32 @@ export function Inscricao() {
     responsavel.telefone ||
     responsavel.celular
   )
-  const podeAvancar = [
-    responsavel.cpf.replace(/\D/g, '').length === 11 &&
-      responsavel.nome.trim().length > 2 &&
-      temContato,
-    dependente.nome.trim().length > 2 &&
-      dependente.dt_nascimento.length === 10 &&
-      grupamento.data?.elegivel === true &&
-      (!dependente.possui_deficiencia || !!dependente.tipo_deficiencia),
-    true,
-    escolhidas.length >= 1,
-  ][passo]
+
+  const formatarTempoFila = (u: UnidadeDisponivel) => {
+    if (u.vagas_livres > 0 || u.tempo_estimado_semanas <= 0) {
+      return 'Vaga imediata'
+    }
+    const semanas = Math.round(u.tempo_estimado_semanas)
+    return `~${semanas} semana${semanas === 1 ? '' : 's'} de fila · ${u.fila_atual} criança${
+      u.fila_atual === 1 ? '' : 's'
+    } aguardando`
+  }
+
+  const sugestoesProximas = useMemo(() => {
+    if (!unidadeSelecionada || !disponiveis.data) return []
+    return disponiveis.data
+      .filter(
+        (u) =>
+          u.unidade_id !== unidadeSelecionada.unidade_id &&
+          u.tempo_estimado_semanas < unidadeSelecionada.tempo_estimado_semanas,
+      )
+      .sort(
+        (a, b) =>
+          a.tempo_estimado_semanas - b.tempo_estimado_semanas ||
+          (a.distancia_km ?? Infinity) - (b.distancia_km ?? Infinity),
+      )
+      .slice(0, 3)
+  }, [unidadeSelecionada, disponiveis.data])
 
   if (formulario.isLoading) return <div className="pagina"><Carregando linhas={5} /></div>
   if (formulario.error)
@@ -204,6 +221,8 @@ export function Inscricao() {
               className={`passo ${i === passo ? 'passo--ativo' : ''} ${
                 i < passo ? 'passo--concluido' : ''
               }`}
+              style={{ cursor: i < 4 || ticket ? 'pointer' : 'default' }}
+              onClick={() => (i < 4 || ticket) && setPasso(i)}
             >
               <span className="passo__num">{i < passo ? '✓' : i + 1}</span>
               {rotulo}
@@ -619,13 +638,26 @@ export function Inscricao() {
                 const jaEscolhida = escolhidas.some(
                   (e) => e.unidade_id === u.unidade_id,
                 )
+                const selecionada =
+                  unidadeSelecionada?.unidade_id === u.unidade_id
                 return (
-                  <div key={u.unidade_id} className="opcao-escolhida">
+                  <div
+                    key={u.unidade_id}
+                    className="opcao-escolhida"
+                    style={{
+                      cursor: 'pointer',
+                      boxShadow: selecionada ? 'var(--brilho-acento)' : undefined,
+                    }}
+                    onClick={() => setUnidadeSelecionada(u)}
+                  >
                     <div className="opcao-escolhida__corpo">
                       <div className="opcao-escolhida__nome">{u.nome}</div>
                       <div className="opcao-escolhida__meta">
                         {u.bairro} · {u.cre ? `${u.cre}ª CRE` : 'sem CRE'} ·{' '}
                         {u.vagas_livres} vaga(s) livre(s)
+                      </div>
+                      <div className="opcao-escolhida__meta">
+                        {formatarTempoFila(u)}
                       </div>
                     </div>
                     {u.distancia_km !== null && (
@@ -639,8 +671,8 @@ export function Inscricao() {
                       className={`btn btn--pequeno ${
                         jaEscolhida ? 'btn--fantasma' : 'btn--acento'
                       }`}
-                      disabled={!jaEscolhida && escolhidas.length >= 5}
-                      onClick={() =>
+                      onClick={(e) => {
+                        e.stopPropagation()
                         setEscolhidas(
                           jaEscolhida
                             ? escolhidas.filter(
@@ -648,7 +680,7 @@ export function Inscricao() {
                               )
                             : [...escolhidas, u],
                         )
-                      }
+                      }}
                     >
                       {jaEscolhida ? 'Remover' : 'Reservar'}
                     </button>
@@ -659,6 +691,58 @@ export function Inscricao() {
           </Vidro>
 
           <Vidro className="painel entra">
+            {unidadeSelecionada && (
+              <div style={{ marginBottom: 'var(--e4)' }}>
+                <Aviso
+                  tom={
+                    unidadeSelecionada.vagas_livres > 0 ||
+                    unidadeSelecionada.tempo_estimado_semanas <= 0
+                      ? 'sucesso'
+                      : 'info'
+                  }
+                  titulo={unidadeSelecionada.nome}
+                >
+                  {formatarTempoFila(unidadeSelecionada)}
+                </Aviso>
+                {sugestoesProximas.length > 0 && (
+                  <div style={{ marginTop: 'var(--e3)' }}>
+                    <p className="texto-pequeno texto-medio">
+                      Unidades próximas com fila menor:
+                    </p>
+                    <div className="pilha pilha--apertada">
+                      {sugestoesProximas.map((u) => (
+                        <div key={u.unidade_id} className="opcao-escolhida">
+                          <div className="opcao-escolhida__corpo">
+                            <div className="opcao-escolhida__nome">{u.nome}</div>
+                            <div className="opcao-escolhida__meta">
+                              {u.bairro}
+                              {u.distancia_km !== null &&
+                                ` · ${u.distancia_km.toFixed(1)} km`}
+                              {' · '}
+                              {formatarTempoFila(u)}
+                            </div>
+                          </div>
+                          <button
+                            className="btn btn--fantasma btn--pequeno"
+                            disabled={
+                              escolhidas.length >= 5 ||
+                              escolhidas.some((e) => e.unidade_id === u.unidade_id)
+                            }
+                            onClick={() => {
+                              setEscolhidas([...escolhidas, u])
+                              setUnidadeSelecionada(u)
+                            }}
+                          >
+                            Reservar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <h3 style={{ marginBottom: 'var(--e3)' }}>
               Suas opções ({escolhidas.length}/5)
             </h3>
@@ -811,7 +895,6 @@ export function Inscricao() {
           {passo < 3 ? (
             <button
               className="btn btn--primario"
-              disabled={!podeAvancar}
               onClick={() => setPasso(passo + 1)}
             >
               Continuar
@@ -819,7 +902,7 @@ export function Inscricao() {
           ) : (
             <button
               className="btn btn--primario"
-              disabled={!podeAvancar || criar.isPending}
+              disabled={criar.isPending}
               onClick={() => criar.mutate()}
             >
               {criar.isPending ? 'Enviando…' : 'Finalizar inscrição'}

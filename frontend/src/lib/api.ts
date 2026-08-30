@@ -155,6 +155,8 @@ export interface UnidadeDisponivel {
   distancia_km: number | null
   alerta_distancia: boolean
   ocupacao_pct: number
+  fila_atual: number
+  tempo_estimado_semanas: number
 }
 
 export interface ItemFila {
@@ -219,6 +221,8 @@ export interface Comparativo {
     ganho_preenchimento_pp: number
   }
   leitura: string
+  simulacao_id?: number
+  criado_em?: string
   desfecho_real?: {
     ano: number
     opcoes: number
@@ -333,6 +337,21 @@ export interface CasoIdentidade {
   revisado_em: string | null
 }
 
+export interface RegistroHistoricoIdentidade {
+  id: number
+  ano: number
+  unidade: string
+  nome_unidade: string | null
+  grupamento: string | null
+  horario: string | null
+  data_criacao: string | null
+  sexo_crianca: string | null
+  nascimento_anomes: string | null
+  responsavel_anon: string | null
+  bairro: string | null
+  situacao: string
+}
+
 export interface UnidadeMapa {
   id: number
   codigo: string
@@ -355,6 +374,54 @@ export interface Fluxo {
   destino: { lat: number; lon: number }
   volume: number
   distancia_km: number
+}
+
+export interface NoDemandaMapa {
+  bairro: string
+  nome_bairro: string
+  lat: number
+  lon: number
+  demanda: number
+  deficit: number
+}
+
+export interface NoOfertaMapa {
+  codigo: string
+  nome: string
+  lat: number
+  lon: number
+  capacidade: number
+  usada: number
+  ocupacao_pct: number
+}
+
+export interface BairroDeficit {
+  bairro: string
+  nome_bairro: string
+  deficit: number
+}
+
+export interface InsightAlocacao {
+  severidade: 'positivo' | 'atencao' | 'critico'
+  titulo: string
+  descricao: string
+}
+
+export interface ResultadoAlocacaoMapa {
+  ano: number
+  raio_km: number
+  resumo: {
+    demanda_total: number
+    demanda_atendida: number
+    capacidade_total: number
+    capacidade_usada: number
+    pct_atendida: number
+    distancia_media_km: number
+  }
+  demandas: NoDemandaMapa[]
+  ofertas: NoOfertaMapa[]
+  bairros_com_deficit: BairroDeficit[]
+  insights: InsightAlocacao[]
 }
 
 export interface Insight {

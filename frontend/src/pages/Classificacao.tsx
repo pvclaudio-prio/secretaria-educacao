@@ -10,8 +10,8 @@
  * autoelogio.
  */
 
-import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bar,
   BarChart,
@@ -142,20 +142,38 @@ function Lado({
 export function Classificacao() {
   const [ano, setAno] = useState(2025)
   const [resultado, setResultado] = useState<Comparativo | null>(null)
+  const queryClient = useQueryClient()
 
   const politicas = useQuery({
     queryKey: ['politicas'],
     queryFn: () => api.get<Politica[]>('/classificacao/politicas'),
   })
 
+  // Carrega a última comparação já salva para este ano, para a tela mostrar
+  // algo assim que abre — sem depender de o usuário rodar de novo.
+  const ultima = useQuery({
+    queryKey: ['classificacao-ultima', ano],
+    queryFn: () =>
+      api.get<Comparativo>(`/classificacao/simulacoes/ultima?ano_historico=${ano}`),
+    retry: false,
+  })
+
+  useEffect(() => {
+    setResultado(null)
+  }, [ano])
+
   const simular = useMutation({
     mutationFn: (anoAlvo: number) =>
       api.post<Comparativo>(`/classificacao/simular/historico/${anoAlvo}`),
-    onSuccess: setResultado,
+    onSuccess: (dados, anoAlvo) => {
+      setResultado(dados)
+      queryClient.setQueryData(['classificacao-ultima', anoAlvo], dados)
+    },
   })
 
-  const atual = resultado?.resultados.ATUAL
-  const diferida = resultado?.resultados.DIFERIDA
+  const exibido = resultado ?? ultima.data ?? null
+  const atual = exibido?.resultados.ATUAL
+  const diferida = exibido?.resultados.DIFERIDA
 
   const dadosGrafico =
     atual && diferida
@@ -229,7 +247,13 @@ export function Classificacao() {
         )}
       </Vidro>
 
-      {!resultado && !simular.isPending && (
+      {!exibido && !simular.isPending && ultima.isLoading && (
+        <Vidro className="painel entra">
+          <Carregando linhas={3} />
+        </Vidro>
+      )}
+
+      {!exibido && !simular.isPending && !ultima.isLoading && (
         <Vidro className="painel entra">
           <Vazio titulo="Nenhuma simulação executada ainda">
             Escolha um processo e rode a comparação para ver, em números, o que
@@ -238,15 +262,18 @@ export function Classificacao() {
         </Vidro>
       )}
 
-      {resultado && atual && diferida && (
+      {exibido && atual && diferida && (
         <>
           <Vidro className="painel entra" style={{ marginTop: 'var(--e5)' }}>
             <div className="linha linha--entre" style={{ marginBottom: 'var(--e4)' }}>
               <h2>Resultado da comparação</h2>
               <div className="linha">
-                <Pilula tom="neutra">{resultado.cenario}</Pilula>
-                <Pilula tom="neutra">seed {resultado.seed}</Pilula>
-                <Pilula tom="neutra">{resultado.duracao_s}s</Pilula>
+                {!resultado && (
+                  <Pilula tom="neutra">resultado salvo</Pilula>
+                )}
+                <Pilula tom="neutra">{exibido.cenario}</Pilula>
+                <Pilula tom="neutra">seed {exibido.seed}</Pilula>
+                <Pilula tom="neutra">{exibido.duracao_s}s</Pilula>
               </div>
             </div>
 
@@ -274,7 +301,7 @@ export function Classificacao() {
               </span>
               <div>
                 <strong>O que muda</strong>
-                <div>{resultado.leitura}</div>
+                <div>{exibido.leitura}</div>
               </div>
             </div>
           </Vidro>
@@ -328,30 +355,30 @@ export function Classificacao() {
                 <div className="pilha">
                   <Estatistica
                     rotulo="Vagas fantasma eliminadas"
-                    valor={resultado.ganho.vagas_fantasma_eliminadas}
+                    valor={exibido.ganho.vagas_fantasma_eliminadas}
                     destaque
                   />
                   <Estatistica
                     rotulo="Crianças a mais atendidas"
-                    valor={resultado.ganho.criancas_a_mais_atendidas}
+                    valor={exibido.ganho.criancas_a_mais_atendidas}
                   />
                   <Estatistica
                     rotulo="Cancelamentos evitados"
-                    valor={resultado.ganho.cancelamentos_evitados}
+                    valor={exibido.ganho.cancelamentos_evitados}
                   />
                   <Estatistica
                     rotulo="Ganho de preenchimento"
-                    valor={`+${resultado.ganho.ganho_preenchimento_pp}`}
+                    valor={`+${exibido.ganho.ganho_preenchimento_pp}`}
                     sufixo=" p.p."
                     animar={false}
                   />
                 </div>
               </Vidro>
 
-              {resultado.desfecho_real && (
+              {exibido.desfecho_real && (
                 <Vidro className="painel entra">
                   <h3 style={{ marginBottom: 'var(--e3)' }}>
-                    O que aconteceu de verdade em {resultado.desfecho_real.ano}
+                    O que aconteceu de verdade em {exibido.desfecho_real.ano}
                   </h3>
                   <p
                     className="texto-pequeno texto-medio"
@@ -362,8 +389,8 @@ export function Classificacao() {
                   </p>
                   <Estatistica
                     rotulo="Cancelado pelo sistema"
-                    valor={resultado.desfecho_real.cancelado_pelo_sistema}
-                    detalhe={`${resultado.desfecho_real.pct_cancelado_pelo_sistema}% das ${resultado.desfecho_real.opcoes.toLocaleString('pt-BR')} opções`}
+                    valor={exibido.desfecho_real.cancelado_pelo_sistema}
+                    detalhe={`${exibido.desfecho_real.pct_cancelado_pelo_sistema}% das ${exibido.desfecho_real.opcoes.toLocaleString('pt-BR')} opções`}
                   />
                 </Vidro>
               )}

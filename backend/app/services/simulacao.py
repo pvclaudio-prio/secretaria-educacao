@@ -22,7 +22,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.logging_conf import get_logger
@@ -264,6 +264,22 @@ def _metricas(resultado: ResultadoAlocacao, cenario: Cenario) -> dict:
     }
 
 
+def _calcular_ganho(atual: dict, diferida: dict) -> dict:
+    """Diferença entre as duas políticas, na moeda que a SME decide."""
+    return {
+        "vagas_fantasma_eliminadas": atual["vagas_fantasma"] - diferida["vagas_fantasma"],
+        "cancelamentos_evitados": (
+            atual["cancelamentos_previstos"] - diferida["cancelamentos_previstos"]
+        ),
+        "criancas_a_mais_atendidas": (
+            diferida["vagas_preenchidas"] - atual["vagas_preenchidas"]
+        ),
+        "ganho_preenchimento_pp": round(
+            diferida["taxa_preenchimento"] - atual["taxa_preenchimento"], 1
+        ),
+    }
+
+
 def comparar(
     db: Session,
     cenario: Cenario,
@@ -273,7 +289,13 @@ def comparar(
     ano_historico: int | None = None,
     persistir: bool = True,
 ) -> dict:
-    """Roda as duas políticas sobre o mesmo cenário e devolve o comparativo."""
+    """Roda as duas políticas sobre o mesmo cenário e devolve o comparativo.
+
+    Persiste no máximo uma simulação salva por escopo (ano histórico ou
+    processo vivo): cada nova execução apaga a anterior do mesmo escopo antes
+    de gravar, para que a tela sempre reflita a última comparação rodada sem
+    acumular histórico infinito.
+    """
     inicio = time.perf_counter()
     saidas: dict[str, dict] = {}
 
@@ -288,19 +310,7 @@ def comparar(
     atual = saidas[str(Politica.ATUAL)]
     diferida = saidas[str(Politica.DIFERIDA)]
     duracao = round(time.perf_counter() - inicio, 2)
-
-    ganho = {
-        "vagas_fantasma_eliminadas": atual["vagas_fantasma"] - diferida["vagas_fantasma"],
-        "cancelamentos_evitados": (
-            atual["cancelamentos_previstos"] - diferida["cancelamentos_previstos"]
-        ),
-        "criancas_a_mais_atendidas": (
-            diferida["vagas_preenchidas"] - atual["vagas_preenchidas"]
-        ),
-        "ganho_preenchimento_pp": round(
-            diferida["taxa_preenchimento"] - atual["taxa_preenchimento"], 1
-        ),
-    }
+    ganho = _calcular_ganho(atual, diferida)
 
     comparativo = {
         "cenario": cenario.descricao,
@@ -312,6 +322,13 @@ def comparar(
     }
 
     if persistir:
+        filtro_escopo = (
+            [Simulacao.ano_historico == ano_historico]
+            if ano_historico
+            else [Simulacao.processo_id == processo_id]
+        )
+        db.execute(delete(Simulacao).where(*filtro_escopo))
+
         simulacao = Simulacao(
             processo_id=processo_id,
             ano_historico=ano_historico,
@@ -344,6 +361,52 @@ def comparar(
 
     log.info("simulação concluída em %ss: %s", duracao, ganho)
     return comparativo
+
+
+def buscar_ultima(
+    db: Session,
+    *,
+    ano_historico: int | None = None,
+    processo_id: int | None = None,
+) -> dict | None:
+    """Reconstrói o último comparativo salvo para o escopo, sem recalcular nada.
+
+    As métricas completas de cada política já ficam guardadas em
+    `SimulacaoResultado.detalhe` na hora da execução — aqui só remontamos o
+    mesmo formato de dict que `comparar` devolve.
+    """
+    filtro_escopo = (
+        Simulacao.ano_historico == ano_historico
+        if ano_historico
+        else Simulacao.processo_id == processo_id
+    )
+    simulacao = db.execute(
+        select(Simulacao).where(filtro_escopo).order_by(Simulacao.criado_em.desc())
+    ).scalars().first()
+    if simulacao is None:
+        return None
+
+    resultados = db.execute(
+        select(SimulacaoResultado).where(SimulacaoResultado.simulacao_id == simulacao.id)
+    ).scalars()
+    saidas = {r.politica: r.detalhe for r in resultados}
+    if str(Politica.ATUAL) not in saidas or str(Politica.DIFERIDA) not in saidas:
+        return None
+
+    atual = saidas[str(Politica.ATUAL)]
+    diferida = saidas[str(Politica.DIFERIDA)]
+    ganho = _calcular_ganho(atual, diferida)
+
+    return {
+        "cenario": (simulacao.parametros or {}).get("cenario", ""),
+        "seed": (simulacao.parametros or {}).get("seed", 42),
+        "duracao_s": simulacao.duracao_s,
+        "resultados": saidas,
+        "ganho": ganho,
+        "leitura": _narrar(atual, diferida, ganho),
+        "simulacao_id": simulacao.id,
+        "criado_em": simulacao.criado_em,
+    }
 
 
 def _narrar(atual: dict, diferida: dict, ganho: dict) -> str:

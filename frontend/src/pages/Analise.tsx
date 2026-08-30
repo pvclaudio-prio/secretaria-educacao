@@ -10,7 +10,7 @@
  * mostra por que certas unidades saturam enquanto vizinhas ficam ociosas.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Area,
@@ -33,7 +33,13 @@ import {
   Polyline,
   Popup,
 } from 'react-leaflet'
-import { api, type Fluxo, type Insight, type UnidadeMapa } from '../lib/api'
+import {
+  api,
+  type Fluxo,
+  type Insight,
+  type ResultadoAlocacaoMapa,
+  type UnidadeMapa,
+} from '../lib/api'
 import {
   Abas,
   Aviso,
@@ -143,10 +149,30 @@ function corPressao(pressao: number | null): string {
   return PALETA.verde
 }
 
+/** Cor da unidade na simulação de alocação pela % de capacidade estimada usada. */
+function corOcupacao(pct: number): string {
+  if (pct >= 90) return PALETA.vermelho
+  if (pct >= 50) return PALETA.ambar
+  return PALETA.verde
+}
+
+const TOM_INSIGHT: Record<string, 'sucesso' | 'alerta' | 'erro'> = {
+  positivo: 'sucesso',
+  atencao: 'alerta',
+  critico: 'erro',
+}
+
 export function Analise() {
   const [aba, setAba] = useState('mapa')
-  const [camada, setCamada] = useState<'unidades' | 'fluxo'>('unidades')
+  const [camada, setCamada] = useState<'unidades' | 'fluxo' | 'alocacao'>('unidades')
   const [insight, setInsight] = useState<Insight | null>(null)
+  const [raioKmInput, setRaioKmInput] = useState(3)
+  const [raioKm, setRaioKm] = useState(3)
+
+  useEffect(() => {
+    const id = setTimeout(() => setRaioKm(raioKmInput), 350)
+    return () => clearTimeout(id)
+  }, [raioKmInput])
 
   const resumo = useQuery({
     queryKey: ['analise-resumo'],
@@ -173,6 +199,14 @@ export function Analise() {
   const distancia = useQuery({
     queryKey: ['distancia-escolhas'],
     queryFn: () => api.get<DistanciaEscolhas>('/analise/distancia-escolhas?ano=2025'),
+  })
+  const alocacao = useQuery({
+    queryKey: ['mapa-alocacao', raioKm],
+    queryFn: () =>
+      api.get<ResultadoAlocacaoMapa>(
+        `/analise/mapa/alocacao?ano=2025&raio_km=${raioKm}`,
+      ),
+    enabled: camada === 'alocacao',
   })
   const descompasso = useQuery({
     queryKey: ['descompasso'],
@@ -323,11 +357,34 @@ export function Analise() {
               >
                 Fluxo casa → creche
               </button>
+              <button
+                className={`btn btn--pequeno ${camada === 'alocacao' ? 'btn--primario' : 'btn--fantasma'}`}
+                onClick={() => setCamada('alocacao')}
+              >
+                Simular alocação
+              </button>
             </div>
-            {distancia.data && (
-              <Pilula tom="acento">
-                mediana das escolhas: {distancia.data.mediana_km} km
-              </Pilula>
+            {camada === 'alocacao' ? (
+              <div className="linha" style={{ gap: 'var(--e2)' }}>
+                <label htmlFor="raio-alocacao" className="texto-pequeno texto-fraco">
+                  Raio de alocação: <strong>{raioKmInput} km</strong>
+                </label>
+                <input
+                  id="raio-alocacao"
+                  type="range"
+                  min={1}
+                  max={10}
+                  step={0.5}
+                  value={raioKmInput}
+                  onChange={(e) => setRaioKmInput(Number(e.target.value))}
+                />
+              </div>
+            ) : (
+              distancia.data && (
+                <Pilula tom="acento">
+                  mediana das escolhas: {distancia.data.mediana_km} km
+                </Pilula>
+              )
             )}
           </div>
 
@@ -375,6 +432,54 @@ export function Analise() {
                   </CircleMarker>
                 ))}
 
+              {camada === 'alocacao' &&
+                alocacao.data?.demandas.map((d) => (
+                  <CircleMarker
+                    key={`d-${d.bairro}`}
+                    center={[d.lat, d.lon]}
+                    radius={Math.max(3, Math.min(16, Math.sqrt(d.demanda) / 2.2))}
+                    pathOptions={{
+                      color: d.deficit > 0 ? PALETA.vermelho : PALETA.acento,
+                      fillColor: d.deficit > 0 ? PALETA.vermelho : PALETA.acento,
+                      fillOpacity: 0.45,
+                      weight: 1,
+                    }}
+                  >
+                    <Popup>
+                      <strong>{d.nome_bairro}</strong>
+                      <br />
+                      Demanda: {d.demanda.toLocaleString('pt-BR')}
+                      <br />
+                      Sem opção dentro do raio: {d.deficit.toLocaleString('pt-BR')}
+                    </Popup>
+                  </CircleMarker>
+                ))}
+
+              {camada === 'alocacao' &&
+                alocacao.data?.ofertas.map((o) => (
+                  <CircleMarker
+                    key={`o-${o.codigo}`}
+                    center={[o.lat, o.lon]}
+                    radius={Math.max(3, Math.min(16, Math.sqrt(o.capacidade) / 2.2))}
+                    pathOptions={{
+                      color: corOcupacao(o.ocupacao_pct),
+                      fillColor: corOcupacao(o.ocupacao_pct),
+                      fillOpacity: 0.65,
+                      weight: 1,
+                    }}
+                  >
+                    <Popup>
+                      <strong>{o.nome}</strong>
+                      <br />
+                      Capacidade estimada: {o.capacidade.toLocaleString('pt-BR')}
+                      <br />
+                      Usada na simulação: {o.usada.toLocaleString('pt-BR')}
+                      <br />
+                      Ocupação: {o.ocupacao_pct}%
+                    </Popup>
+                  </CircleMarker>
+                ))}
+
               {camada === 'fluxo' &&
                 fluxo.data?.map((f, i) => (
                   <Polyline
@@ -400,7 +505,29 @@ export function Analise() {
             </MapContainer>
 
             <div className="mapa-legenda">
-              {camada === 'unidades' ? (
+              {camada === 'alocacao' ? (
+                <>
+                  <strong>Simulação: bairro → unidade mais próxima com vaga</strong>
+                  <div className="mapa-legenda__item">
+                    <span
+                      className="mapa-legenda__cor"
+                      style={{ background: PALETA.vermelho }}
+                    />
+                    bairro sem opção no raio
+                  </div>
+                  <div className="mapa-legenda__item">
+                    <span
+                      className="mapa-legenda__cor"
+                      style={{ background: PALETA.acento }}
+                    />
+                    bairro com opção no raio
+                  </div>
+                  <div style={{ marginTop: 6, color: 'var(--tinta-fraca)' }}>
+                    Unidades: verde (ociosa) a vermelho (saturada na simulação). O
+                    tamanho do círculo é a demanda ou a capacidade estimada.
+                  </div>
+                </>
+              ) : camada === 'unidades' ? (
                 <>
                   <strong>Pressão (procura ÷ vagas ocupadas)</strong>
                   <div className="mapa-legenda__item">
@@ -440,7 +567,7 @@ export function Analise() {
             </div>
           </div>
 
-          {distancia.data && (
+          {camada !== 'alocacao' && distancia.data && (
             <div style={{ marginTop: 'var(--e4)' }}>
               <Aviso tom="info" titulo="A escolha já é territorial">
                 Em {distancia.data.ano}, metade das escolhas ficou a até{' '}
@@ -450,6 +577,83 @@ export function Analise() {
                 opções por distância acompanha o que a família já faz — e é o que
                 falta hoje no momento da escolha.
               </Aviso>
+            </div>
+          )}
+
+          {camada === 'alocacao' && (
+            <div style={{ marginTop: 'var(--e4)' }}>
+              {alocacao.isLoading && <Carregando linhas={3} />}
+              {alocacao.error && <ErroBloco erro={alocacao.error} />}
+              {alocacao.data && (
+                <div className="pilha">
+                  <div className="grade-stats">
+                    <Estatistica
+                      rotulo="Demanda atendida no raio"
+                      valor={alocacao.data.resumo.pct_atendida}
+                      sufixo="%"
+                      destaque
+                    />
+                    <Estatistica
+                      rotulo="Distância média ponderada"
+                      valor={alocacao.data.resumo.distancia_media_km}
+                      sufixo=" km"
+                    />
+                    <Estatistica
+                      rotulo="Capacidade estimada ociosa"
+                      valor={
+                        alocacao.data.resumo.capacidade_total -
+                        alocacao.data.resumo.capacidade_usada
+                      }
+                    />
+                    <Estatistica
+                      rotulo="Bairros sem opção no raio"
+                      valor={alocacao.data.bairros_com_deficit.length}
+                    />
+                  </div>
+
+                  {alocacao.data.insights.map((insight, i) => (
+                    <Aviso
+                      key={i}
+                      tom={TOM_INSIGHT[insight.severidade] ?? 'info'}
+                      titulo={insight.titulo}
+                    >
+                      {insight.descricao}
+                    </Aviso>
+                  ))}
+
+                  {alocacao.data.bairros_com_deficit.length > 0 && (
+                    <div className="tabela-envolucro">
+                      <table className="tabela">
+                        <thead>
+                          <tr>
+                            <th>Bairro sem opção dentro do raio</th>
+                            <th className="direita">Déficit</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {alocacao.data.bairros_com_deficit.map((b) => (
+                            <tr key={b.bairro}>
+                              <td>{b.nome_bairro}</td>
+                              <td className="direita num">{b.deficit}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <Aviso tom="info" titulo="Como funciona esta simulação">
+                    Cada bairro é alocado na unidade mais próxima que ainda tem
+                    capacidade estimada dentro do raio escolhido — do par mais
+                    perto para o mais longe, até esgotar demanda ou capacidade.
+                    A capacidade é uma proxy (crianças efetivamente atendidas na
+                    base histórica, não o parâmetro oficial de vagas) e a
+                    distância é em linha reta entre o centroide do bairro e a
+                    unidade. Aumentar o raio mostra o quanto do problema é
+                    desalocação geográfica, e não falta agregada de vaga.
+                  </Aviso>
+                </div>
+              )}
             </div>
           )}
         </Vidro>

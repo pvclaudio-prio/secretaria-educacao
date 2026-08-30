@@ -100,6 +100,36 @@ def simular_processo(
     return comparativo
 
 
+@router.get("/simulacoes/ultima", response_model=dict)
+def ultima_simulacao(
+    ano_historico: int | None = Query(default=None),
+    processo_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Devolve a última comparação salva para o escopo, sem recalcular nada.
+
+    Permite que a tela mostre o resultado assim que abre, sem depender de o
+    usuário clicar em "Rodar comparação" a cada visita.
+    """
+    if not ano_historico and not processo_id:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "informe ano_historico ou processo_id",
+        )
+
+    comparativo = servico_simulacao.buscar_ultima(
+        db, ano_historico=ano_historico, processo_id=processo_id
+    )
+    if comparativo is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "nenhuma simulação salva para este escopo"
+        )
+
+    if ano_historico:
+        comparativo["desfecho_real"] = servico_simulacao.desfecho_real(db, ano_historico)
+    return comparativo
+
+
 @router.get("/simulacoes", response_model=list[dict])
 def listar_simulacoes(
     limite: int = Query(default=20, ge=1, le=100), db: Session = Depends(get_db)

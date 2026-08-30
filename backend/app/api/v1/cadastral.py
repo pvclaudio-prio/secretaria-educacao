@@ -226,6 +226,35 @@ def fila_identidade(
     ]
 
 
+@router.get("/identidade/{candidato_id}/registros", response_model=list[dict])
+def registros_identidade(
+    candidato_id: int, db: Session = Depends(get_db)
+) -> list[dict]:
+    """Registros históricos que colidem no código do candidato — para a CRE avaliar."""
+    candidato = db.get(IdentidadeCandidata, candidato_id)
+    if candidato is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "caso não encontrado")
+
+    registros = servico_identidade.registros_colididos(db, candidato.aluno_anon)
+    return [
+        {
+            "id": r.id,
+            "ano": r.ano,
+            "unidade": r.unidade,
+            "nome_unidade": r.nome_unidade,
+            "grupamento": r.grupamento,
+            "horario": r.horario,
+            "data_criacao": r.data_criacao,
+            "sexo_crianca": r.sexo_crianca,
+            "nascimento_anomes": r.nascimento_anomes,
+            "responsavel_anon": r.responsavel_anon,
+            "bairro": r.bairro,
+            "situacao": r.situacao,
+        }
+        for r in registros
+    ]
+
+
 @router.post("/identidade/{candidato_id}/decidir", response_model=dict)
 def decidir_identidade(
     candidato_id: int,

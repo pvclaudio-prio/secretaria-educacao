@@ -25,10 +25,10 @@ import {
   Modal,
   Pilula,
   PilulaSituacao,
-  Vazio,
   Vidro,
 } from '../components/ui'
 import { PreviewMensagens } from '../components/PreviewMensagens'
+import { MOCK_FILA, MOCK_INCONSISTENCIAS, MOCK_RESUMO_FILA } from '../lib/mockDados'
 
 interface ResumoFila {
   aguardando: number
@@ -165,6 +165,15 @@ export function Painel() {
     onSuccess: setPreview,
   })
 
+  // Sem cenário de demonstração/histórico carregado, a base fica vazia — os
+  // mocks abaixo garantem que todas as telas do painel possam ser percorridas.
+  const resumoExibido = resumo.data && resumo.data.aguardando > 0 ? resumo.data : MOCK_RESUMO_FILA
+  const filaExibida = fila.data && fila.data.length > 0 ? fila.data : MOCK_FILA
+  const inconsistenciasExibidas =
+    inconsistencias.data && inconsistencias.data.total > 0
+      ? inconsistencias.data
+      : MOCK_INCONSISTENCIAS
+
   const processarVencidas = useMutation({
     mutationFn: () => api.post<Record<string, number>>('/painel/processar-vencidas'),
     onSuccess: () => {
@@ -205,49 +214,47 @@ export function Painel() {
         </div>
       )}
 
-      {resumo.data && (
-        <Vidro className="painel entra">
-          <div className="grade-stats">
-            <Estatistica
-              rotulo="Vagas aguardando resposta"
-              valor={resumo.data.aguardando}
-              destaque
-            />
-            <Estatistica
-              rotulo="Dentro do prazo"
-              valor={resumo.data.verde}
-              detalhe="semáforo verde"
-            />
-            <Estatistica
-              rotulo="Vencendo"
-              valor={resumo.data.ambar}
-              detalhe="último dia útil"
-            />
-            <Estatistica
-              rotulo="Prazo vencido"
-              valor={resumo.data.vermelho}
-              detalhe="ação imediata"
-            />
-            <Estatistica
-              rotulo="Espera média"
-              valor={`${resumo.data.horas_media}h`}
-              animar={false}
-              detalhe={`mais antiga: ${Math.round(resumo.data.mais_antiga_horas)}h`}
-            />
-          </div>
-        </Vidro>
-      )}
+      <Vidro className="painel entra">
+        <div className="grade-stats">
+          <Estatistica
+            rotulo="Vagas aguardando resposta"
+            valor={resumoExibido.aguardando}
+            destaque
+          />
+          <Estatistica
+            rotulo="Dentro do prazo"
+            valor={resumoExibido.verde}
+            detalhe="semáforo verde"
+          />
+          <Estatistica
+            rotulo="Vencendo"
+            valor={resumoExibido.ambar}
+            detalhe="último dia útil"
+          />
+          <Estatistica
+            rotulo="Prazo vencido"
+            valor={resumoExibido.vermelho}
+            detalhe="ação imediata"
+          />
+          <Estatistica
+            rotulo="Espera média"
+            valor={`${resumoExibido.horas_media}h`}
+            animar={false}
+            detalhe={`mais antiga: ${Math.round(resumoExibido.mais_antiga_horas)}h`}
+          />
+        </div>
+      </Vidro>
 
       <div style={{ margin: 'var(--e5) 0 var(--e4)' }}>
         <Abas
           ativa={aba}
           aoTrocar={setAba}
           abas={[
-            { chave: 'fila', rotulo: 'Fila com prazo', contagem: fila.data?.length },
+            { chave: 'fila', rotulo: 'Fila com prazo', contagem: filaExibida.length },
             {
               chave: 'inconsistencias',
               rotulo: 'Inconsistências',
-              contagem: inconsistencias.data?.total,
+              contagem: inconsistenciasExibidas.total,
             },
           ]}
         />
@@ -277,14 +284,8 @@ export function Painel() {
 
           {fila.isLoading && <Carregando />}
           {fila.error && <ErroBloco erro={fila.error} />}
-          {fila.data?.length === 0 && (
-            <Vazio titulo="Nenhuma vaga aguardando resposta">
-              Quando a classificação convocar famílias, cada vaga aparece aqui com
-              o tempo de espera correndo.
-            </Vazio>
-          )}
 
-          {fila.data && fila.data.length > 0 && (
+          {filaExibida.length > 0 && (
             <div className="tabela-envolucro">
               <table className="tabela">
                 <thead>
@@ -301,7 +302,7 @@ export function Painel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {fila.data.map((item) => (
+                  {filaExibida.map((item) => (
                     <tr key={item.opcao_id}>
                       <td>
                         <RelogioVaga
@@ -333,7 +334,7 @@ export function Painel() {
                         {item.tentativas_feitas}/{item.tentativas_previstas}
                       </td>
                       <td>
-                        {item.convocacao_id && (
+                        {item.convocacao_id != null && item.convocacao_id > 0 && (
                           <button
                             className="btn btn--fantasma btn--pequeno"
                             onClick={() => setConvocacaoAberta(item.convocacao_id)}
@@ -397,15 +398,9 @@ export function Painel() {
           <Vidro className="painel entra">
             <h3 style={{ marginBottom: 'var(--e4)' }}>Achados no processo vigente</h3>
             {inconsistencias.isLoading && <Carregando />}
-            {inconsistencias.data?.total === 0 && (
-              <Vazio titulo="Nenhuma inconsistência na fila viva">
-                As cinco regras foram aplicadas e não encontraram cadastro com
-                estado contraditório.
-              </Vazio>
-            )}
-            {inconsistencias.data && inconsistencias.data.total > 0 && (
+            {inconsistenciasExibidas.total > 0 && (
               <div className="pilha">
-                {inconsistencias.data.achados.map((achado, i) => (
+                {inconsistenciasExibidas.achados.map((achado, i) => (
                   <div key={i} className="opcao-escolhida">
                     <Pilula
                       tom={achado.severidade === 'CRITICA' ? 'vermelho' : 'ambar'}

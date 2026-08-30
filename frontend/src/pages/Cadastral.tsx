@@ -15,7 +15,13 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type CasoIdentidade, type Preview, type RiscoCadastral } from '../lib/api'
+import {
+  api,
+  type CasoIdentidade,
+  type Preview,
+  type RegistroHistoricoIdentidade,
+  type RiscoCadastral,
+} from '../lib/api'
 import { PreviewMensagens } from '../components/PreviewMensagens'
 import {
   Abas,
@@ -29,6 +35,13 @@ import {
   Vazio,
   Vidro,
 } from '../components/ui'
+import {
+  MOCK_IDENTIDADE,
+  MOCK_REGISTROS_IDENTIDADE,
+  MOCK_RESUMO_IDENTIDADE,
+  MOCK_RESUMO_RISCOS,
+  MOCK_RISCOS,
+} from '../lib/mockDados'
 
 interface ResumoRiscos {
   total: number
@@ -61,6 +74,7 @@ export function Cadastral() {
   const [selecionados, setSelecionados] = useState<number[]>([])
   const [previews, setPreviews] = useState<Preview[] | null>(null)
   const [apenasSexo, setApenasSexo] = useState(true)
+  const [casoAberto, setCasoAberto] = useState<CasoIdentidade | null>(null)
   const qc = useQueryClient()
 
   const resumo = useQuery({
@@ -100,6 +114,36 @@ export function Cadastral() {
     },
   })
 
+  const registros = useQuery({
+    queryKey: ['identidade-registros', casoAberto?.id],
+    queryFn: () =>
+      api.get<RegistroHistoricoIdentidade[]>(
+        `/cadastral/identidade/${casoAberto!.id}/registros`,
+      ),
+    enabled: casoAberto !== null && casoAberto.id > 0,
+  })
+
+  // Sem cenário/histórico carregado, os mocks garantem que as duas telas
+  // possam ser percorridas de ponta a ponta.
+  const resumoRiscosExibido =
+    resumo.data && resumo.data.total > 0 ? resumo.data : MOCK_RESUMO_RISCOS
+  const riscosExibidos =
+    riscos.data && riscos.data.length > 0 ? riscos.data : MOCK_RISCOS
+  const resumoIdentidadeExibido =
+    resumoIdentidade.data && resumoIdentidade.data.total_suspeitos > 0
+      ? resumoIdentidade.data
+      : MOCK_RESUMO_IDENTIDADE
+  const filaIdentidadeExibida =
+    filaIdentidade.data && filaIdentidade.data.length > 0
+      ? filaIdentidade.data
+      : MOCK_IDENTIDADE
+  const registrosExibidos =
+    casoAberto === null
+      ? []
+      : casoAberto.id > 0
+        ? (registros.data ?? [])
+        : (MOCK_REGISTROS_IDENTIDADE[casoAberto.id] ?? [])
+
   const decidir = useMutation({
     mutationFn: (dados: { id: number; decisao: string }) =>
       api.post(`/cadastral/identidade/${dados.id}/decidir`, {
@@ -128,12 +172,12 @@ export function Cadastral() {
             {
               chave: 'contatos',
               rotulo: 'Risco de contato',
-              contagem: resumo.data?.necessitam_acao,
+              contagem: resumoRiscosExibido.necessitam_acao,
             },
             {
               chave: 'identidade',
               rotulo: 'Colisão de identidade',
-              contagem: resumoIdentidade.data?.pendentes,
+              contagem: resumoIdentidadeExibido.pendentes,
             },
           ]}
         />
@@ -141,31 +185,29 @@ export function Cadastral() {
 
       {aba === 'contatos' && (
         <div className="pilha">
-          {resumo.data && (
-            <Vidro className="painel entra">
-              <div className="grade-stats">
-                <Estatistica
-                  rotulo="Responsáveis cadastrados"
-                  valor={resumo.data.total}
-                />
-                <Estatistica
-                  rotulo="Precisam de ação"
-                  valor={resumo.data.necessitam_acao}
-                  destaque
-                />
-                <Estatistica
-                  rotulo="Sem via de contato"
-                  valor={resumo.data.sem_contato}
-                  detalhe="não podem ser convocados"
-                />
-                <Estatistica
-                  rotulo="Contato não respondeu"
-                  valor={resumo.data.contato_invalido}
-                  detalhe="detectado na convocação"
-                />
-              </div>
-            </Vidro>
-          )}
+          <Vidro className="painel entra">
+            <div className="grade-stats">
+              <Estatistica
+                rotulo="Responsáveis cadastrados"
+                valor={resumoRiscosExibido.total}
+              />
+              <Estatistica
+                rotulo="Precisam de ação"
+                valor={resumoRiscosExibido.necessitam_acao}
+                destaque
+              />
+              <Estatistica
+                rotulo="Sem via de contato"
+                valor={resumoRiscosExibido.sem_contato}
+                detalhe="não podem ser convocados"
+              />
+              <Estatistica
+                rotulo="Contato não respondeu"
+                valor={resumoRiscosExibido.contato_invalido}
+                detalhe="detectado na convocação"
+              />
+            </div>
+          </Vidro>
 
           <Vidro className="painel entra">
             <div className="linha linha--entre" style={{ marginBottom: 'var(--e4)' }}>
@@ -200,14 +242,8 @@ export function Cadastral() {
 
             {riscos.isLoading && <Carregando />}
             {riscos.error && <ErroBloco erro={riscos.error} />}
-            {riscos.data?.length === 0 && (
-              <Vazio titulo="Nenhum responsável nesta faixa">
-                Conforme famílias se inscrevem e interagem, elas aparecem aqui
-                classificadas por tempo sem contato.
-              </Vazio>
-            )}
 
-            {riscos.data && riscos.data.length > 0 && (
+            {riscosExibidos.length > 0 && (
               <div className="tabela-envolucro">
                 <table className="tabela">
                   <thead>
@@ -217,13 +253,13 @@ export function Cadastral() {
                           type="checkbox"
                           aria-label="Selecionar todos"
                           checked={
-                            selecionados.length === riscos.data.length &&
-                            riscos.data.length > 0
+                            selecionados.length === riscosExibidos.length &&
+                            riscosExibidos.length > 0
                           }
                           onChange={(e) =>
                             setSelecionados(
                               e.target.checked
-                                ? riscos.data!.map((r) => r.responsavel_id)
+                                ? riscosExibidos.map((r) => r.responsavel_id)
                                 : [],
                             )
                           }
@@ -237,7 +273,7 @@ export function Cadastral() {
                     </tr>
                   </thead>
                   <tbody>
-                    {riscos.data.map((r) => (
+                    {riscosExibidos.map((r) => (
                       <tr key={r.responsavel_id}>
                         <td>
                           <input
@@ -284,38 +320,36 @@ export function Cadastral() {
 
       {aba === 'identidade' && (
         <div className="pilha">
-          {resumoIdentidade.data && (
-            <Vidro className="painel entra">
-              <div className="grade-stats" style={{ marginBottom: 'var(--e4)' }}>
-                <Estatistica
-                  rotulo="Códigos suspeitos"
-                  valor={resumoIdentidade.data.total_suspeitos}
-                />
-                <Estatistica
-                  rotulo="Com dois sexos"
-                  valor={resumoIdentidade.data.sexo_divergente}
-                  destaque
-                  detalhe="prova direta de colisão"
-                />
-                <Estatistica
-                  rotulo="Com duas datas de nascimento"
-                  valor={resumoIdentidade.data.nascimento_divergente}
-                />
-                <Estatistica
-                  rotulo="Já revisados"
-                  valor={resumoIdentidade.data.revisados}
-                />
-                <Estatistica
-                  rotulo="Impacto na contagem"
-                  valor={resumoIdentidade.data.impacto_contagem_fila}
-                  detalhe="crianças a mais na fila"
-                />
-              </div>
-              <Aviso tom="info" titulo="Por que isso acontece">
-                {resumoIdentidade.data.explicacao}
-              </Aviso>
-            </Vidro>
-          )}
+          <Vidro className="painel entra">
+            <div className="grade-stats" style={{ marginBottom: 'var(--e4)' }}>
+              <Estatistica
+                rotulo="Códigos suspeitos"
+                valor={resumoIdentidadeExibido.total_suspeitos}
+              />
+              <Estatistica
+                rotulo="Com dois sexos"
+                valor={resumoIdentidadeExibido.sexo_divergente}
+                destaque
+                detalhe="prova direta de colisão"
+              />
+              <Estatistica
+                rotulo="Com duas datas de nascimento"
+                valor={resumoIdentidadeExibido.nascimento_divergente}
+              />
+              <Estatistica
+                rotulo="Já revisados"
+                valor={resumoIdentidadeExibido.revisados}
+              />
+              <Estatistica
+                rotulo="Impacto na contagem"
+                valor={resumoIdentidadeExibido.impacto_contagem_fila}
+                detalhe="crianças a mais na fila"
+              />
+            </div>
+            <Aviso tom="info" titulo="Por que isso acontece">
+              {resumoIdentidadeExibido.explicacao}
+            </Aviso>
+          </Vidro>
 
           <Vidro className="painel entra">
             <div className="linha linha--entre" style={{ marginBottom: 'var(--e4)' }}>
@@ -333,13 +367,8 @@ export function Cadastral() {
             </div>
 
             {filaIdentidade.isLoading && <Carregando />}
-            {filaIdentidade.data?.length === 0 && (
-              <Vazio titulo="Fila vazia">
-                Nenhum caso pendente com o filtro atual.
-              </Vazio>
-            )}
 
-            {filaIdentidade.data && filaIdentidade.data.length > 0 && (
+            {filaIdentidadeExibida.length > 0 && (
               <div className="tabela-envolucro">
                 <table className="tabela">
                   <thead>
@@ -353,8 +382,12 @@ export function Cadastral() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filaIdentidade.data.map((c) => (
-                      <tr key={c.id}>
+                    {filaIdentidadeExibida.map((c) => (
+                      <tr
+                        key={c.id}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => setCasoAberto(c)}
+                      >
                         <td className="direita num">
                           <strong>{(c.escore_colisao * 100).toFixed(0)}%</strong>
                         </td>
@@ -380,10 +413,11 @@ export function Cadastral() {
                         </td>
                         <td className="direita num">{c.n_inscricoes}</td>
                         <td className="direita num">{c.n_anos}</td>
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <div className="linha" style={{ gap: 'var(--e2)' }}>
                             <button
                               className="btn btn--perigo btn--pequeno"
+                              disabled={c.id < 0}
                               onClick={() =>
                                 decidir.mutate({
                                   id: c.id,
@@ -395,6 +429,7 @@ export function Cadastral() {
                             </button>
                             <button
                               className="btn btn--fantasma btn--pequeno"
+                              disabled={c.id < 0}
                               onClick={() =>
                                 decidir.mutate({
                                   id: c.id,
@@ -429,6 +464,85 @@ export function Cadastral() {
               de auditoria. Abaixo, a primeira mensagem do lote.
             </Aviso>
             <PreviewMensagens preview={previews[0]} />
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        aberto={casoAberto !== null}
+        titulo={`Registros que colidem em ${casoAberto?.aluno_anon ?? ''}`}
+        aoFechar={() => setCasoAberto(null)}
+        largura={860}
+      >
+        {casoAberto && (
+          <div className="pilha">
+            <Aviso tom="alerta" titulo="Para avaliação da CRE">
+              Todas as inscrições históricas encontradas sob este mesmo código
+              de criança. Compare sexo, nascimento e responsável para decidir
+              se são a mesma criança ou crianças distintas.
+            </Aviso>
+
+            {registros.isLoading && casoAberto.id > 0 && <Carregando />}
+            {registros.error && casoAberto.id > 0 && (
+              <ErroBloco erro={registros.error} />
+            )}
+
+            {registrosExibidos.length === 0 &&
+              !(registros.isLoading && casoAberto.id > 0) && (
+                <Vazio titulo="Nenhum registro encontrado">
+                  A base histórica não retornou linhas para este código.
+                </Vazio>
+              )}
+
+            {registrosExibidos.length > 0 && (
+              <div className="tabela-envolucro">
+                <table className="tabela">
+                  <thead>
+                    <tr>
+                      <th>Ano</th>
+                      <th>Unidade</th>
+                      <th>Grupamento</th>
+                      <th>Criado em</th>
+                      <th>Sexo</th>
+                      <th>Nascimento</th>
+                      <th>Responsável</th>
+                      <th>Bairro</th>
+                      <th>Situação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {registrosExibidos.map((r) => (
+                      <tr key={r.id}>
+                        <td className="num">{r.ano}</td>
+                        <td>
+                          {r.nome_unidade ?? r.unidade}
+                          <div className="texto-pequeno texto-fraco mono">
+                            {r.unidade}
+                          </div>
+                        </td>
+                        <td className="texto-pequeno">{r.grupamento ?? '—'}</td>
+                        <td className="texto-pequeno mono">
+                          {r.data_criacao
+                            ? new Date(r.data_criacao).toLocaleDateString('pt-BR')
+                            : '—'}
+                        </td>
+                        <td className="num">{r.sexo_crianca ?? '—'}</td>
+                        <td className="mono texto-pequeno">
+                          {r.nascimento_anomes ?? '—'}
+                        </td>
+                        <td className="mono texto-pequeno">
+                          {r.responsavel_anon ?? '—'}
+                        </td>
+                        <td className="texto-pequeno">{r.bairro ?? '—'}</td>
+                        <td>
+                          <Pilula tom="neutra">{r.situacao}</Pilula>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </Modal>
