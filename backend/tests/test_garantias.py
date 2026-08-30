@@ -146,6 +146,67 @@ class TestGap1SituacaoSempreComEvento:
         assert eventos.aguardando_desde(db, opcao.id) == retorno
 
 
+class TestMigrationsRefletemOsModelos:
+    """A migration precisa produzir exatamente o schema que o código espera.
+
+    Enquanto o schema de teste vinha de `create_all()`, um modelo alterado sem
+    a migration correspondente passava na suíte e só quebrava no deploy. Estes
+    testes fecham essa brecha.
+    """
+
+    def test_nenhuma_alteracao_de_modelo_ficou_sem_migration(self, engine):
+        """Compara os modelos com o banco já migrado.
+
+        Se alguém acrescentar uma coluna e esquecer de gerar a migration, o
+        autogenerate detecta a diferença e este teste falha com a lista do que
+        ficou de fora.
+        """
+        from alembic.autogenerate import compare_metadata
+        from alembic.migration import MigrationContext
+
+        from app.core.db import Base
+        import app.models  # noqa: F401 — registra as tabelas no metadata
+
+        with engine.connect() as conexao:
+            contexto = MigrationContext.configure(conexao)
+            diferencas = compare_metadata(contexto, Base.metadata)
+
+        # Índices e constraints nomeados pelo Postgres geram ruído conhecido;
+        # o que não pode escapar é tabela ou coluna faltando.
+        relevantes = [
+            d
+            for d in diferencas
+            if isinstance(d, tuple)
+            and d[0] in {"add_table", "remove_table", "add_column", "remove_column"}
+        ]
+        assert not relevantes, (
+            "modelos e migrations divergem — gere a migration com "
+            f"`alembic revision --autogenerate`: {relevantes}"
+        )
+
+    def test_todas_as_tabelas_dos_modelos_existem_no_banco(self, engine):
+        from sqlalchemy import inspect
+
+        from app.core.db import Base
+        import app.models  # noqa: F401
+
+        existentes = set(inspect(engine).get_table_names())
+        esperadas = set(Base.metadata.tables)
+        faltando = esperadas - existentes
+        assert not faltando, f"tabelas ausentes no banco migrado: {sorted(faltando)}"
+
+    def test_migration_registrou_a_versao(self, engine):
+        """Sem `alembic_version` o banco não sabe em que revisão está."""
+        from sqlalchemy import inspect, text
+
+        assert "alembic_version" in inspect(engine).get_table_names()
+        with engine.connect() as conexao:
+            versao = conexao.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one_or_none()
+        assert versao, "alembic_version vazia — o schema não veio das migrations"
+
+
 class TestNenhumEnvioReal:
     """O MVP gera pré-visualização; nada sai da plataforma."""
 

@@ -19,7 +19,24 @@ from app.core.db import Base
 import app.models  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.sqlalchemy_url)
+
+
+def url_do_banco() -> str:
+    """URL a usar, respeitando quem chamou.
+
+    Quem invoca as migrations pode apontar para outro banco — é o caso da suíte
+    de testes e do CI, que rodam contra um Postgres efêmero. Sobrescrever
+    incondicionalmente com a URL de `settings` tornaria isso impossível: a
+    migration iria sempre para o banco de trabalho, que é o oposto do
+    pretendido.
+    """
+    informada = config.get_main_option("sqlalchemy.url", None)
+    if informada:
+        return informada.replace("postgresql://", "postgresql+psycopg://", 1)
+    return settings.sqlalchemy_url
+
+
+config.set_main_option("sqlalchemy.url", url_do_banco())
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -30,7 +47,7 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     """Gera o SQL sem conectar ao banco."""
     context.configure(
-        url=settings.sqlalchemy_url,
+        url=config.get_main_option("sqlalchemy.url"),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

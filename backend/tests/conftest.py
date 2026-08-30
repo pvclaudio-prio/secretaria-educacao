@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import os
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.db import Base
 from app.models.enums import Grupamento, Turno
 from app.models.processo import Pergunta, Processo, ProcessoPergunta
 from app.models.rede import CRE, BairroCentroide, Oferta, Unidade
@@ -33,14 +33,38 @@ URL_TESTE = os.getenv("DATABASE_URL_TEST", URL_PADRAO).replace(
 
 @pytest.fixture(scope="session")
 def engine():
+    """Motor apontando para o banco de teste, com o schema já migrado.
+
+    O schema vem das **migrations do Alembic**, não de `create_all()`. A
+    diferença importa: com `create_all` os testes passariam mesmo que um modelo
+    tivesse sido alterado sem a migration correspondente, e a divergência só
+    apareceria no deploy. Rodando o mesmo caminho que produção usa, um modelo
+    sem migration quebra aqui — que é onde deve quebrar.
+    """
     motor = create_engine(URL_TESTE, pool_pre_ping=True)
     try:
         with motor.connect() as conexao:
             conexao.execute(text("SELECT 1"))
     except Exception as erro:  # noqa: BLE001
         pytest.skip(f"Postgres indisponível para testes de integração: {erro}")
-    Base.metadata.create_all(motor)
+
+    aplicar_migrations(motor)
     return motor
+
+
+def aplicar_migrations(motor) -> None:
+    """Leva o banco de teste até a revisão mais recente."""
+    from alembic import command
+    from alembic.config import Config
+
+    raiz = Path(__file__).resolve().parents[1]
+    config = Config(str(raiz / "alembic.ini"))
+    config.set_main_option("script_location", str(raiz / "alembic"))
+    config.set_main_option("sqlalchemy.url", URL_TESTE)
+    # O env.py lê a URL de settings; a variável garante que ele use a de teste
+    # mesmo quando o ambiente aponta para o banco de trabalho.
+    os.environ["DATABASE_URL_DB"] = URL_TESTE
+    command.upgrade(config, "head")
 
 
 @pytest.fixture

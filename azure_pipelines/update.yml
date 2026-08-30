@@ -58,15 +58,32 @@ stages:
               targetType: 'inline'
               script: |
                 set -euo pipefail
+
+                # O container roda como o usuário do agente, e não como root,
+                # para não deixar artefatos root-owned no workspace montado — é
+                # o que o passo "Cura" acima existe para limpar.
+                #
+                # Isso obriga o venv em /tmp: sem raiz, o `pip install uv` cai
+                # num user-install cujo diretório de binários fica fora do PATH,
+                # e o `uv` seguinte não é encontrado.
+                #
+                # As migrations são aplicadas pela própria suíte (conftest.py),
+                # que assim exercita o mesmo caminho usado em produção e falha
+                # se algum modelo tiver mudado sem a migration correspondente.
                 docker run --rm \
                   --network "pg_ci_net_$(Build.BuildId)" \
                   --user "$(id -u):$(id -g)" \
                   -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
                   -e DATABASE_URL_TEST="postgresql://ci:ci@pg_ci_$(Build.BuildId):5432/secretaria_educacao_teste" \
-                  -e DATABASE_URL_DB="postgresql://ci:ci@pg_ci_$(Build.BuildId):5432/secretaria_educacao_teste" \
                   -v "$(Build.SourcesDirectory)":/src -w /src/backend \
                   python:3.11-slim \
-                  bash -c "pip install --quiet uv && uv pip install --system --no-cache -r requirements-dev.txt && alembic upgrade head && pytest -q -p no:cacheprovider"
+                  bash -euo pipefail -c '
+                    python -m venv /tmp/venv
+                    . /tmp/venv/bin/activate
+                    pip install --quiet uv
+                    uv pip install --no-cache -r requirements-dev.txt
+                    pytest -q -p no:cacheprovider
+                  '
 
           - task: Bash@3
             displayName: 'Typecheck e build do frontend'
