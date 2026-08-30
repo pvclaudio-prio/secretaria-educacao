@@ -1,0 +1,60 @@
+# ── Python ───────────────────────────────────────────────────────────────────
+.env
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# ── Node / Frontend ───────────────────────────────────────────────────────────
+**/node_modules/
+**/dist/
+backend/app/static/
+.npm-cache/
+.tools/
+
+# ── Arquivo gerado pelo npm no Windows (dispositivo reservado do sistema)
+**/nul
+
+# ── Credenciais e configs locais ─────────────────────────────────────────────
+fire_equipment_monitor/config.py
+
+# ── Claude Code — overrides locais (não compartilhar com o time) ──────────────
+.claude/settings.local.json
+claude.md
+*claude
+
+# ── Docker — override local (bind de porta para teste local) ──────────────────
+docker-compose.override.yml
+
+# ── Pasta de trabalho temporária ─────────────────────────────────────────────
+atualizacaoMC/
+atualizacao/
+criacao/
+
+# ── Dados e artefatos locais ─────────────────────────────────────────────────
+backend/tests/test_smoke.db
+*.db
+*.db-journal
+backend/storage/
+.codex-run/
+frontend/pnpm-workspace.yaml
+backend/.deps/
+backend/.tmp/
+backend/.venv_local/
+agents.md
+claude.md
+INSTRUCOES_IA_DOCCONTROL.md
+start.bat
+atualizacao/
+start.sh
+*.md
+
+# ── Artefatos de inspeção visual (Playwright MCP) ────────────────────────────
+.playwright-mcp/
+telas/
+
+# ── Bases do hackathon: pesadas e distribuídas pela SME ──────────────────────
+# Descomente se o repositório não puder carregar os ~35 MB comprimidos.
+# criacao/dados/

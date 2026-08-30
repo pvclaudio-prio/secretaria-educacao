@@ -1,0 +1,213 @@
+trigger:
+  - main
+
+pool:
+  name: 'PRRJOCIVM05_Agent'
+
+variables:
+  - group: vars_claudio
+
+stages:
+  - stage: CI
+    displayName: 'CI — Plataforma SME-Rio Inscrição Creche'
+    jobs:
+      - job: Tests
+        displayName: 'Testes backend (pytest)'
+        steps:
+          - task: Bash@3
+            displayName: 'Cura: remove artefatos root de runs anteriores'
+            inputs:
+              targetType: 'inline'
+              script: |
+                docker run --rm -v "$(Build.SourcesDirectory)":/src alpine \
+                  sh -c 'rm -rf /src/backend/.pytest_cache; find /src -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null; true'
+
+          - checkout: self
+            fetchDepth: 0
+
+          - task: Bash@3
+            displayName: 'Sobe Postgres efêmero para os testes (nunca o compartilhado)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                NET="pg_ci_net_$(Build.BuildId)"
+                PG="pg_ci_$(Build.BuildId)"
+                docker network create "$NET"
+                docker run -d \
+                  --name "$PG" \
+                  --network "$NET" \
+                  --tmpfs /var/lib/postgresql/data \
+                  -e POSTGRES_DB=secretaria_educacao_teste \
+                  -e POSTGRES_USER=ci \
+                  -e POSTGRES_PASSWORD=ci \
+                  postgres:16-alpine
+
+                echo "Aguardando Postgres efêmero ficar pronto..."
+                for i in $(seq 1 30); do
+                  if docker exec "$PG" pg_isready -U ci -d secretaria_educacao_teste >/dev/null 2>&1; then
+                    echo "Postgres efêmero pronto após ${i}x1s."
+                    break
+                  fi
+                  sleep 1
+                done
+
+          - task: Bash@3
+            displayName: 'pytest (python:3.11, contra Postgres efêmero do CI)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                docker run --rm \
+                  --network "pg_ci_net_$(Build.BuildId)" \
+                  --user "$(id -u):$(id -g)" \
+                  -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+                  -e DATABASE_URL_TEST="postgresql://ci:ci@pg_ci_$(Build.BuildId):5432/secretaria_educacao_teste" \
+                  -e DATABASE_URL_DB="postgresql://ci:ci@pg_ci_$(Build.BuildId):5432/secretaria_educacao_teste" \
+                  -v "$(Build.SourcesDirectory)":/src -w /src/backend \
+                  python:3.11-slim \
+                  bash -c "pip install --quiet uv && uv pip install --system --no-cache -r requirements-dev.txt && alembic upgrade head && pytest -q -p no:cacheprovider"
+
+          - task: Bash@3
+            displayName: 'Typecheck e build do frontend'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                docker run --rm \
+                  --user "$(id -u):$(id -g)" \
+                  -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+                  -v "$(Build.SourcesDirectory)":/src -w /src/frontend \
+                  node:22-alpine \
+                  sh -c "npm ci --no-audit --no-fund || npm install --no-audit --no-fund; npx tsc --noEmit && npm run build"
+
+          - task: Bash@3
+            displayName: 'Derruba Postgres efêmero dos testes'
+            condition: always()
+            inputs:
+              targetType: 'inline'
+              script: |
+                docker rm -f "pg_ci_$(Build.BuildId)" || true
+                docker network rm "pg_ci_net_$(Build.BuildId)" || true
+
+  - stage: CD
+    displayName: 'CD — Deploy Plataforma SME-Rio'
+    dependsOn: CI
+    condition: succeeded()
+    jobs:
+      - job: Deploy
+        displayName: 'Build & Deploy secretaria_educacao_backend'
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: Bash@3
+            displayName: 'Deploy secretaria_educacao_backend'
+            env:
+              ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+
+                DEPLOY_DIR="$HOME/projects/secretaria-educacao-validation"
+                CONTAINER="secretaria_educacao_backend"
+
+                mkdir -p "$DEPLOY_DIR"
+
+                # As bases do hackathon (criacao/dados) vão junto: o container as
+                # monta em somente leitura para a carga inicial.
+                rsync -av --delete \
+                  --exclude='.git' \
+                  --exclude='.gitignore' \
+                  --exclude='__pycache__' \
+                  --exclude='*.pyc' \
+                  --exclude='backend/venv/' \
+                  --exclude='backend/.pytest_cache/' \
+                  --exclude='frontend/node_modules/' \
+                  --exclude='frontend/dist/' \
+                  --exclude='telas/' \
+                  --exclude='CLAUDE.md' \
+                  --exclude='.claude/' \
+                  --exclude='.playwright-mcp/' \
+                  --exclude='docker-compose.override.yml' \
+                  "$(Build.SourcesDirectory)/" "$DEPLOY_DIR/"
+
+                cd "$DEPLOY_DIR"
+
+                docker compose -f docker-compose.yml down --remove-orphans || true
+                docker image prune -f || true
+
+                docker compose -f docker-compose.yml up -d --build --remove-orphans
+
+                echo "Aguardando $CONTAINER ficar healthy (máx 180s)..."
+                for i in $(seq 1 36); do
+                  STATUS=$(docker inspect "$CONTAINER" --format='{{.State.Health.Status}}' 2>/dev/null || echo "unknown")
+                  echo "  tentativa $i/36 — $STATUS"
+                  if [ "$STATUS" = "healthy" ]; then
+                    echo "$CONTAINER healthy após ${i}x5s"
+                    break
+                  fi
+                  sleep 5
+                done
+
+                echo ""
+                echo "=== Startup logs (últimas 60 linhas) ==="
+                docker logs "$CONTAINER" 2>&1 | tail -60
+                echo "=== fim ==="
+
+                echo ""
+                echo "Containers em execução:"
+                docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+
+          - task: Bash@3
+            displayName: 'Migrations e carga inicial (idempotentes)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                CONTAINER="secretaria_educacao_backend"
+
+                docker exec "$CONTAINER" alembic upgrade head
+
+                # O seed detecta o que já foi carregado e se pula: reexecutar a
+                # cada deploy é seguro e mantém o banco novo em dia sozinho.
+                docker exec "$CONTAINER" python -m app.etl.seed --all --dados-dir /dados
+
+          - task: Bash@3
+            displayName: 'Diagnóstico (health + sanidade dos dados + logs)'
+            condition: always()
+            inputs:
+              targetType: 'inline'
+              script: |
+                CONTAINER="secretaria_educacao_backend"
+
+                echo "=== Variáveis sensíveis (apenas tamanhos) ==="
+                docker exec "$CONTAINER" python -c "
+                import os
+                for k in ('DATABASE_URL_DB','ANTHROPIC_API_KEY'):
+                    print(f'{k}: len={len(os.getenv(k,\"\"))}')
+                " || true
+
+                echo ""
+                echo "=== Healthcheck interno ==="
+                docker exec "$CONTAINER" python -c "
+                import urllib.request, json
+                r = urllib.request.urlopen('http://localhost:8000/api/health', timeout=8)
+                print(json.loads(r.read().decode()))
+                " || echo "(healthcheck falhou)"
+
+                echo ""
+                echo "=== Sanidade dos dados (os números precisam bater) ==="
+                docker exec secretaria_educacao_db psql -U sme -d secretaria_educacao -c "
+                  SELECT 'unidades' m, count(*) v FROM unidade
+                  UNION ALL SELECT 'com_geo', count(*) FROM unidade WHERE lat IS NOT NULL
+                  UNION ALL SELECT 'hist_inscricao', count(*) FROM historico_inscricao
+                  UNION ALL SELECT 'microareas', count(*) FROM microarea
+                  UNION ALL SELECT 'gap3_sexo_divergente', count(*) FROM identidade_candidata
+                                   WHERE sexo_divergente IS TRUE;
+                " || echo "(consulta de sanidade falhou)"
+
+                echo ""
+                echo "=== Logs do container (últimas 80 linhas) ==="
+                docker logs "$CONTAINER" 2>&1 | tail -80

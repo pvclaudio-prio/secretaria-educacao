@@ -1,0 +1,129 @@
+/* Relógio da Vaga. A trilha embaixo é a parte que carrega a informação:
+   ela drena da esquerda para a direita conforme o prazo se aproxima. */
+
+.relogio {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e2);
+  padding: 5px var(--e3) 8px;
+  border-radius: var(--raio-pilula);
+  font-size: var(--texto-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  overflow: hidden;
+  min-width: 92px;
+}
+
+.relogio--verde {
+  background: var(--verde-fundo);
+  color: var(--verde);
+  border-color: rgba(46, 139, 110, 0.24);
+}
+.relogio--ambar {
+  background: var(--ambar-fundo);
+  color: var(--ambar);
+  border-color: rgba(201, 138, 22, 0.28);
+}
+.relogio--vermelho {
+  background: var(--vermelho-fundo);
+  color: var(--vermelho);
+  border-color: rgba(194, 74, 62, 0.3);
+}
+
+.relogio--vazio {
+  background: rgba(14, 69, 87, 0.06);
+  color: var(--tinta-clara);
+  font-weight: 500;
+}
+
+.relogio__traco {
+  width: 10px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+/* O ponto pulsante é o único elemento vivo da linha da tabela — sinaliza que
+   o tempo está correndo agora, não que é um valor congelado. */
+.relogio__pulso {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.relogio__pulso::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: pulso-relogio 2.4s ease-out infinite;
+}
+
+.relogio--vermelho .relogio__pulso::after {
+  animation-duration: 1.1s;
+}
+
+@keyframes pulso-relogio {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.relogio__tempo {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.relogio__prazo {
+  font-weight: 500;
+  opacity: 0.82;
+  font-size: var(--texto-2xs);
+}
+
+.relogio__trilha {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(6, 35, 45, 0.09);
+}
+
+.relogio__preenchido {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transition: width 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.relogio--compacto {
+  padding: 3px var(--e2) 6px;
+  min-width: 62px;
+}
+
+/* Texto só para leitor de tela: a cor do semáforo não pode ser a única
+   portadora da informação. */
+.relogio__leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

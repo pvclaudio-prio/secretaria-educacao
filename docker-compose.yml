@@ -1,0 +1,94 @@
+services:
+  secretaria_educacao_db:
+    image: postgres:16-alpine
+    container_name: secretaria_educacao_db
+    environment:
+      POSTGRES_DB: secretaria_educacao
+      POSTGRES_USER: sme
+      POSTGRES_PASSWORD: sme-secretaria-educacao-2026
+      TZ: America/Sao_Paulo
+    ports:
+      # Exposto apenas no loopback: o acesso externo é sempre pela aplicação.
+      - "127.0.0.1:5460:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sme -d secretaria_educacao"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - secretaria_educacao_pgdata:/var/lib/postgresql/data
+    networks:
+      - secretaria_educacao_net
+    restart: unless-stopped
+
+  # Banco efêmero exclusivo da suíte de testes. Existe porque as fixtures criam
+  # bairros e unidades com chaves que colidem com os dados reais já semeados;
+  # rodar contra o banco de trabalho faria os testes falharem por motivo errado.
+  # Sobe sob demanda:
+  #   docker compose --profile testes up -d secretaria_educacao_db_teste
+  secretaria_educacao_db_teste:
+    image: postgres:16-alpine
+    container_name: secretaria_educacao_db_teste
+    profiles: ["testes"]
+    environment:
+      POSTGRES_DB: secretaria_educacao_teste
+      POSTGRES_USER: sme
+      POSTGRES_PASSWORD: sme-teste
+      TZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:5461:5432"
+    tmpfs:
+      # Dados em memória: o banco é descartável e a suíte fica mais rápida.
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sme -d secretaria_educacao_teste"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks:
+      - secretaria_educacao_net
+
+  secretaria_educacao_backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: secretaria_educacao_backend
+    image: secretaria_educacao_backend:latest
+    ports:
+      - "8060:8000"
+    environment:
+      - APP_ENV=production
+      - TZ=America/Sao_Paulo
+      - LOG_LEVEL=INFO
+
+      - DATABASE_URL_DB=postgresql://sme:sme-secretaria-educacao-2026@secretaria_educacao_db:5432/secretaria_educacao
+
+      # Bases do hackathon, montadas em somente leitura.
+      - DADOS_DIR=/dados
+
+      # Agente Claude Sonnet 5. Ausente, a plataforma continua funcionando:
+      # a análise de documento vai para a fila manual e os insights exibem aviso.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=claude-sonnet-5
+    volumes:
+      - ./criacao/dados:/dados:ro
+    depends_on:
+      secretaria_educacao_db:
+        condition: service_healthy
+    networks:
+      - secretaria_educacao_net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  secretaria_educacao_net:
+    name: secretaria_educacao_net
+
+volumes:
+  secretaria_educacao_pgdata:
+    name: secretaria_educacao_pgdata

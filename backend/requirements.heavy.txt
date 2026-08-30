@@ -1,0 +1,9 @@
+# Dependências pesadas: bindings nativos e libs geoespaciais.
+# Mudam raramente — esta camada do Docker fica cacheada por meses.
+pandas>=2.2
+numpy>=2.0
+openpyxl>=3.1
+pyshp>=2.3
+shapely>=2.0
+pyproj>=3.7
+psycopg[binary]>=3.2

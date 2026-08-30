@@ -1,0 +1,103 @@
+/* Sistema de design da plataforma SME-Rio.
+   Tema light, azul petróleo, vidro e movimento contido. */
+
+:root {
+  /* --- Petróleo: a espinha da identidade ------------------------------- */
+  --petroleo-900: #06232d;
+  --petroleo-800: #0a3140;
+  --petroleo-700: #0e4557;
+  --petroleo-600: #12566c;
+  --petroleo-500: #16697f;
+  --turquesa-400: #2fa8c4;
+  --turquesa-300: #5ec3d9;
+  --agua-200: #9bd9e6;
+  --agua-100: #d3edf4;
+
+  /* --- Superfícies ----------------------------------------------------- */
+  --nevoa: #eef4f7;
+  --nevoa-alta: #f7fafc;
+  --papel: #ffffff;
+
+  /* --- Texto ----------------------------------------------------------- */
+  --tinta: #06232d;
+  --tinta-media: #3f5c68;
+  --tinta-fraca: #6d8794;
+  --tinta-clara: #9ab0ba;
+
+  /* --- Semáforo do prazo -----------------------------------------------
+     Dessaturados de propósito: precisam conviver com o petróleo sem
+     transformar o painel num carnaval de cores saturadas. */
+  --verde: #2e8b6e;
+  --verde-fundo: #e4f2ed;
+  --ambar: #c98a16;
+  --ambar-fundo: #fbf1dc;
+  --vermelho: #c24a3e;
+  --vermelho-fundo: #fbe8e5;
+  --critico: #8e2f5e;
+  --critico-fundo: #f7e6ee;
+
+  /* --- Vidro ------------------------------------------------------------ */
+  --vidro: rgba(255, 255, 255, 0.62);
+  --vidro-forte: rgba(255, 255, 255, 0.82);
+  --vidro-borda: rgba(255, 255, 255, 0.75);
+  --vidro-borda-viva: rgba(47, 168, 196, 0.28);
+  --vidro-blur: blur(18px) saturate(1.35);
+
+  /* --- Sombras: sempre em petróleo, nunca em cinza neutro --------------- */
+  --sombra-baixa: 0 1px 2px rgba(6, 35, 45, 0.06),
+    0 2px 8px rgba(6, 35, 45, 0.05);
+  --sombra-media: 0 2px 4px rgba(6, 35, 45, 0.05),
+    0 12px 28px rgba(6, 35, 45, 0.09);
+  --sombra-alta: 0 4px 8px rgba(6, 35, 45, 0.06),
+    0 24px 56px rgba(6, 35, 45, 0.14);
+  --brilho-acento: 0 0 0 1px rgba(47, 168, 196, 0.35),
+    0 8px 32px rgba(22, 105, 127, 0.18);
+
+  /* --- Tipografia -------------------------------------------------------
+     Archivo carrega a personalidade (largura variável, ar de sinalização
+     urbana). Inter Tight aguenta densidade de tabela. IBM Plex Mono existe
+     porque protocolo e código de unidade são identificadores, e alinhar
+     dígitos é informação, não enfeite. */
+  --fonte-display: 'Archivo', 'Segoe UI', system-ui, sans-serif;
+  --fonte-corpo: 'Inter Tight', 'Segoe UI', system-ui, sans-serif;
+  --fonte-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', monospace;
+
+  --texto-2xs: 0.6875rem;
+  --texto-xs: 0.75rem;
+  --texto-sm: 0.8125rem;
+  --texto-base: 0.9375rem;
+  --texto-md: 1.0625rem;
+  --texto-lg: 1.375rem;
+  --texto-xl: 1.875rem;
+  --texto-2xl: 2.5rem;
+  --texto-3xl: 3.5rem;
+
+  /* --- Ritmo ------------------------------------------------------------ */
+  --e1: 4px;
+  --e2: 8px;
+  --e3: 12px;
+  --e4: 16px;
+  --e5: 24px;
+  --e6: 32px;
+  --e7: 48px;
+  --e8: 64px;
+
+  --raio-sm: 8px;
+  --raio: 14px;
+  --raio-lg: 20px;
+  --raio-xl: 28px;
+  --raio-pilula: 999px;
+
+  --largura-max: 1440px;
+  --altura-cabecalho: 68px;
+
+  --transicao: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transicao-lenta: 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* A plataforma é deliberadamente light: é usada em balcão de atendimento,
+   sob luz forte, e o contraste do tema claro sustenta melhor a leitura de
+   tabela densa. O esquema é declarado para o navegador não inverter cores. */
+:root {
+  color-scheme: light;
+}
