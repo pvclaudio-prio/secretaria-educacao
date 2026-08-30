@@ -36,13 +36,11 @@ const NAVEGACAO = [
 function Cabecalho() {
   return (
     <header className="cabecalho">
-      <span className="cabecalho__placa">
-        <img
-          src="/logo-rj-header.png"
-          alt="Prefeitura do Rio de Janeiro — Educação"
-          className="cabecalho__logo"
-        />
-      </span>
+      <img
+        src="/RIOPREFEITURA-SME-horizontal-azul.png"
+        alt="Prefeitura do Rio de Janeiro — Secretaria Municipal de Educação"
+        className="cabecalho__logo"
+      />
       <div className="cabecalho__divisor" aria-hidden="true" />
       <div>
         <div className="cabecalho__titulo">Inscrição Creche</div>

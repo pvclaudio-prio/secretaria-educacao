@@ -31,7 +31,15 @@ docker-compose.override.yml
 # ── Pasta de trabalho temporária ─────────────────────────────────────────────
 atualizacaoMC/
 atualizacao/
-criacao/
+
+# `criacao/*` e não `criacao/`: o Git não desce num diretório excluído, então
+# ignorar a pasta inteira tornaria as exceções abaixo inertes.
+criacao/*
+# As bases da SME e a marca são insumos do deploy, não rascunho. Sem elas
+# versionadas o CD sobe a aplicação com o banco vazio, porque o rsync não tem
+# de onde copiá-las. São ~37 MB imóveis (processos fechados de 2021-2025).
+!criacao/dados/
+!criacao/*.png
 
 # ── Dados e artefatos locais ─────────────────────────────────────────────────
 backend/tests/test_smoke.db
@@ -55,9 +63,6 @@ start.sh
 .playwright-mcp/
 telas/
 
-# ── Bases do hackathon: pesadas e distribuídas pela SME ──────────────────────
-# Descomente se o repositório não puder carregar os ~35 MB comprimidos.
-# criacao/dados/
 
 # ── Cache de build do TypeScript ─────────────────────────────────────────────
 *.tsbuildinfo

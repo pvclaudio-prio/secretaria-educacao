@@ -192,28 +192,24 @@ button {
   border-bottom: 1px solid rgba(14, 69, 87, 0.1);
 }
 
-/* O logo fornecido pela SME é branco sobre transparente — feito para header
-   escuro. Em vez de inverter a marca (o que alteraria a identidade), ele ganha
-   a placa petróleo que a versão branca pressupõe. */
-.cabecalho__placa {
-  display: grid;
-  place-items: center;
-  padding: 7px 12px;
-  border-radius: var(--raio-sm);
-  background: linear-gradient(135deg, var(--petroleo-800), var(--petroleo-600));
-  box-shadow: var(--sombra-baixa);
-}
-
+/* A marca oficial da SME vem em azul sobre transparente, então assenta direto
+   no header claro — sem placa, sem inversão, sem filtro. A proporção é 4,8:1,
+   bem mais horizontal que o normal; a altura fixa em 28px mantém a leitura de
+   "Educação" nítida sem que ela domine a barra. A altura precisa ser generosa:
+   a marca traz "PREFEITURA" em corpo pequeno sobre "RIO", e abaixo de ~36px
+   essa linha superior deixa de ser legível. */
 .cabecalho__logo {
-  height: 26px;
+  height: 38px;
   width: auto;
   display: block;
+  flex-shrink: 0;
 }
 
 .cabecalho__divisor {
   width: 1px;
-  height: 26px;
-  background: rgba(14, 69, 87, 0.18);
+  height: 22px;
+  margin-left: var(--e1);
+  background: rgba(14, 69, 87, 0.16);
 }
 
 .cabecalho__titulo {
@@ -724,6 +720,9 @@ button {
   }
   .cabecalho__subtitulo {
     display: none;
+  }
+  .cabecalho__logo {
+    height: 30px;
   }
   .cabecalho__nav {
     overflow-x: auto;

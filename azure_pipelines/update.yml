@@ -132,12 +132,11 @@ stages:
 
                 mkdir -p "$DEPLOY_DIR"
 
-                # `criacao/` está no .gitignore, então o checkout do agente não a
-                # contém. Sem excluí-la aqui, o --delete tentaria apagá-la do
-                # servidor e o deploy falharia com "Permission denied". As bases
-                # da SME ficam no servidor, copiadas uma vez à mão.
+                # `criacao/dados` é sincronizado de propósito: são as bases da
+                # SME que o container monta em /dados para a carga inicial.
+                # Estão versionadas para o deploy ser autocontido — sem elas a
+                # aplicação sobe com o banco vazio.
                 rsync -av --delete \
-                  --exclude='criacao/' \
                   --exclude='.git' \
                   --exclude='.gitignore' \
                   --exclude='__pycache__' \
@@ -191,11 +190,11 @@ stages:
 
                 docker exec "$CONTAINER" alembic upgrade head
 
-                # As bases da SME não vêm pelo rsync (criacao/ é gitignored).
-                # Se ainda não foram copiadas para o servidor, avisa e segue: a
-                # aplicação sobe e funciona, apenas sem o histórico 2021-2025.
+                # /dados vazio aqui indica falha de sincronização, não etapa
+                # manual pendente. Avisa e segue: a aplicação continua no ar,
+                # apenas sem o histórico de 2021-2025.
                 if [ -z "$(docker exec "$CONTAINER" ls -A /dados 2>/dev/null)" ]; then
-                  echo "##vso[task.logissue type=warning]/dados vazio — copie criacao/dados para $DEPLOY_DIR/criacao/dados e rode: docker exec $CONTAINER python -m app.etl.seed --all --dados-dir /dados"
+                  echo "##vso[task.logissue type=warning]/dados está vazio — o rsync não trouxe criacao/dados. Confira se os arquivos estão versionados."
                 else
                   # O seed detecta o que já foi carregado e se pula: reexecutar a
                   # cada deploy é seguro e mantém o banco novo em dia sozinho.
