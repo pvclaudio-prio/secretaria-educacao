@@ -119,6 +119,25 @@ stages:
             fetchDepth: 0
 
           - task: Bash@3
+            displayName: 'Cura: normaliza posse do diretório de deploy'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                DEPLOY_DIR="$HOME/projects/secretaria-educacao-validation"
+                mkdir -p "$DEPLOY_DIR"
+
+                # O bind mount do compose cria caminhos ausentes como root — foi
+                # o que aconteceu com criacao/dados enquanto as bases não eram
+                # versionadas. Depois disso o rsync, que roda como o usuário do
+                # agente, não consegue escrever nesses diretórios e o deploy
+                # falha com "Permission denied".
+                #
+                # A posse é corrigida por um container root, mesmo recurso que o
+                # passo "Cura" do CI usa: o agente não tem sudo, mas tem Docker.
+                docker run --rm -v "$DEPLOY_DIR":/deploy alpine                   chown -R "$(id -u):$(id -g)" /deploy
+
+          - task: Bash@3
             displayName: 'Deploy secretaria_educacao_backend'
             env:
               ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
