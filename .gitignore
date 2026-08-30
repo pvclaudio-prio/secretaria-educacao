@@ -58,3 +58,6 @@ telas/
 # ── Bases do hackathon: pesadas e distribuídas pela SME ──────────────────────
 # Descomente se o repositório não puder carregar os ~35 MB comprimidos.
 # criacao/dados/
+
+# ── Cache de build do TypeScript ─────────────────────────────────────────────
+*.tsbuildinfo
